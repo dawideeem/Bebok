@@ -1598,60 +1598,65 @@
                         }
                       </div>
                     }
-                    <div class="message-actions">
-                      @if (!hasCurrentUserReacted(message)) {
-                        <button
-                          class="message-reaction-toggle"
-                          type="button"
-                          [attr.aria-expanded]="reactionPickerMessageId() === message.id"
-                          aria-controls="message-reaction-picker"
-                          aria-label="Dodaj reakcję"
-                          [disabled]="pendingReactionMessageIds().has(message.id)"
-                          (click)="toggleReactionPicker(message.id)"
-                        >
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <circle cx="9" cy="12" r="6" />
-                            <path
-                              d="M7 10v.01M11 10v.01M6.8 13a3.2 3.2 0 0 0 4.4 0M18 13v8M14.5 17.5h7"
-                            />
-                          </svg>
-                        </button>
-                      }
-                      @if (reactionPickerMessageId() === message.id) {
-                        <div
-                          id="message-reaction-picker"
-                          class="message-reaction-picker"
-                          role="group"
-                          aria-label="Reaguj na wiadomość"
-                        >
-                          <div class="message-reaction-picker-header">
-                            <span>Wybierz reakcję</span>
-                            <button
-                              class="close-reaction-picker"
-                              type="button"
-                              aria-label="Zamknij wybór reakcji"
-                              (click)="reactionPickerMessageId.set(null)"
-                            >
-                              ×
-                            </button>
-                          </div>
-                          <div class="message-reaction-picker-options">
-                            @for (emoji of reactionEmojis; track emoji.value) {
+                    @if (
+                      message.id === latestIncomingMessageId() ||
+                      isMessageMetaExpanded(message.id)
+                    ) {
+                      <div class="message-actions">
+                        @if (!hasCurrentUserReacted(message)) {
+                          <button
+                            class="message-reaction-toggle"
+                            type="button"
+                            [attr.aria-expanded]="reactionPickerMessageId() === message.id"
+                            aria-controls="message-reaction-picker"
+                            aria-label="Dodaj reakcję"
+                            [disabled]="pendingReactionMessageIds().has(message.id)"
+                            (click)="toggleReactionPicker(message.id)"
+                          >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                              <circle cx="9" cy="12" r="6" />
+                              <path
+                                d="M7 10v.01M11 10v.01M6.8 13a3.2 3.2 0 0 0 4.4 0M18 13v8M14.5 17.5h7"
+                              />
+                            </svg>
+                          </button>
+                        }
+                        @if (reactionPickerMessageId() === message.id) {
+                          <div
+                            id="message-reaction-picker"
+                            class="message-reaction-picker"
+                            role="group"
+                            aria-label="Reaguj na wiadomość"
+                          >
+                            <div class="message-reaction-picker-header">
+                              <span>Wybierz reakcję</span>
                               <button
-                                class="emoji-option"
+                                class="close-reaction-picker"
                                 type="button"
-                                [attr.aria-label]="'Reaguj: ' + emoji.label"
-                                [title]="emoji.label"
-                                [disabled]="pendingReactionMessageIds().has(message.id)"
-                                (click)="toggleMessageReaction(message.id, emoji.value)"
+                                aria-label="Zamknij wybór reakcji"
+                                (click)="reactionPickerMessageId.set(null)"
                               >
-                                {{ emoji.value }}
+                                ×
                               </button>
-                            }
+                            </div>
+                            <div class="message-reaction-picker-options">
+                              @for (emoji of reactionEmojis; track emoji.value) {
+                                <button
+                                  class="emoji-option"
+                                  type="button"
+                                  [attr.aria-label]="'Reaguj: ' + emoji.label"
+                                  [title]="emoji.label"
+                                  [disabled]="pendingReactionMessageIds().has(message.id)"
+                                  (click)="toggleMessageReaction(message.id, emoji.value)"
+                                >
+                                  {{ emoji.value }}
+                                </button>
+                              }
+                            </div>
                           </div>
-                        </div>
-                      }
-                    </div>
+                        }
+                      </div>
+                    }
                   </div>
                 </div>
               } @empty {

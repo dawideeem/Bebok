@@ -1907,7 +1907,7 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.message-reaction-toggle')).toBeTruthy();
   });
 
-  it('shows metadata for the latest sent message and expands it for other messages', async () => {
+  it('keeps reactions on the latest incoming message and expanded messages', async () => {
     const profile: Profile = {
       id: 1,
       username: 'ada',
@@ -1978,6 +1978,10 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
       1,
     );
+    expect(bubbles[0].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeNull();
+    expect(bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeNull();
+    expect(bubbles[1].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
+    expect(bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
     expect(bubbles[1].getAttribute('aria-expanded')).toBe('true');
     expect(bubbles[0].getAttribute('aria-expanded')).toBe('false');
 
@@ -1986,6 +1990,7 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
       2,
     );
+    expect(bubbles[0].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
 
     bubbles[0].click();
     fixture.detectChanges();
@@ -1999,6 +2004,15 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
       1,
     );
+    expect(bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
+
+    bubbles[2].click();
+    fixture.detectChanges();
+    expect(bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
+    bubbles[2].click();
+    fixture.detectChanges();
+    expect(bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeNull();
+    expect(bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
   });
 
   it('does not show the sign-in form while restoring a session', () => {

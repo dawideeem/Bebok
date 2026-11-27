@@ -93,6 +93,47 @@ html.theme-dark {
   box-sizing: border-box;
 }
 
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-color: var(--bebok-muted) transparent;
+    scrollbar-width: thin;
+  }
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-color: var(--bebok-muted);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-button:single-button,
+::-webkit-scrollbar-button:double-button,
+::-webkit-scrollbar-button:vertical:decrement,
+::-webkit-scrollbar-button:vertical:increment,
+::-webkit-scrollbar-button:horizontal:decrement,
+::-webkit-scrollbar-button:horizontal:increment,
+::-webkit-scrollbar-button:start:decrement,
+::-webkit-scrollbar-button:end:increment {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  -webkit-appearance: none !important;
+  background: none !important;
+  background-image: none !important;
+  border: 0 !important;
+}
+
 body {
   min-width: 320px;
   min-height: 100dvh;
@@ -1856,13 +1897,18 @@ button.post-author {
     justify-self: start;
   }
   .workspace.chat-workspace {
+    width: 100%;
     min-height: 0;
-    padding-block: 0.35rem;
+    padding: 0;
   }
   .chat-layout {
+    height: 100%;
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
   .chat-layout.mobile-conversation-list-open .conversation-panel {
     display: flex;

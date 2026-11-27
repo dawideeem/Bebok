@@ -321,6 +321,14 @@ export class App {
           .at(-1)?.id ?? null)
       : null;
   });
+  readonly latestIncomingMessageId = computed(() => {
+    const username = this.auth.currentUser()?.username.toLowerCase();
+    return username
+      ? (this.visibleMessages()
+          .filter((message) => message.senderUsername.toLowerCase() !== username)
+          .at(-1)?.id ?? null)
+      : null;
+  });
   readonly postForm = this.formBuilder.nonNullable.group({
     content: ['', [Validators.maxLength(2000)]],
   });
@@ -695,6 +703,9 @@ export class App {
 
     event.preventDefault();
     const expanded = this.isMessageMetaExpanded(messageId);
+    if (expanded && this.reactionPickerMessageId() === messageId) {
+      this.reactionPickerMessageId.set(null);
+    }
     this.messageMetaOverrides.update((overrides) => {
       const next = new Map(overrides);
       next.set(messageId, !expanded);
