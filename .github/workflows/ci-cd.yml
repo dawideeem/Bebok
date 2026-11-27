@@ -67,7 +67,7 @@ jobs:
             --exclude='./frontend/.angular' \
             --exclude='./backend/target' \
             --exclude='./backend/uploads' \
-            -czf "bebok-${GITHUB_SHA}.tar.gz" .
+            -czf "$RUNNER_TEMP/bebok-${GITHUB_SHA}.tar.gz" .
       - name: Configure SSH
         env:
           SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
@@ -83,7 +83,7 @@ jobs:
           OCI_USER: ${{ secrets.OCI_USER }}
         run: |
           scp -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes \
-            "bebok-${GITHUB_SHA}.tar.gz" \
+            "$RUNNER_TEMP/bebok-${GITHUB_SHA}.tar.gz" \
             "${OCI_USER}@${OCI_HOST}:/tmp/bebok-${GITHUB_SHA}.tar.gz"
       - name: Build and start release
         env:
