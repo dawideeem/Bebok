@@ -38,6 +38,11 @@ export interface SocialPost {
   likedByCurrentUser: boolean;
 }
 
+export interface PostFeedPage {
+  posts: SocialPost[];
+  hasMore: boolean;
+}
+
 export interface PostComment {
   id: number;
   author: Profile;

@@ -4,6 +4,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  HostListener,
   afterNextRender,
   afterRenderEffect,
   computed,
@@ -40,6 +41,7 @@ import {
   ChatMessage,
   Conversation,
   FriendRequest,
+  PostFeedPage,
   PostComment,
   PostLiker,
   PresenceStatus,
@@ -63,6 +65,7 @@ const PUSH_DETACH_BEFORE_LOGOUT_TIMEOUT_MS = 2000;
 const POST_SAVE_TIMEOUT_MS = 30_000;
 const MAX_VOICE_RECORDING_SECONDS = 120;
 const MAX_VOICE_MESSAGE_BYTES = 5 * 1024 * 1024;
+const REACTION_EMOJI_VALUES = new Set(['😀', '❤️', '😂', '😮', '😢', '😡', '👍']);
 
 @Component({
   imports: [
@@ -108,7 +111,10 @@ export class App {
   readonly groupCreationOpen = signal(false);
   readonly selectedGroupMemberIds = signal<Set<number>>(new Set());
   readonly emojiPickerOpen = signal(false);
+  readonly composerFocused = signal(false);
+  readonly composerActionsExpanded = signal(false);
   readonly reactionPickerMessageId = signal<number | null>(null);
+  private readonly messageMetaOverrides = signal(new Map<number, boolean>());
   readonly pendingReactionMessageIds = signal<Set<number>>(new Set());
   readonly sendingImage = signal(false);
   readonly recordingVoice = signal(false);
@@ -143,8 +149,13 @@ export class App {
   readonly suggestions = signal<Profile[]>([]);
   readonly conversations = signal<Conversation[]>([]);
   readonly selectedConversation = signal<Conversation | null>(null);
+  readonly mobileConversationListOpen = signal(false);
   readonly viewedProfile = signal<Profile | null>(null);
   readonly feedPosts = signal<SocialPost[]>([]);
+  readonly feedSearchInput = signal('');
+  readonly feedSearchQuery = signal('');
+  readonly loadingFeedPosts = signal(false);
+  readonly hasMoreFeedPosts = signal(false);
   readonly profilePosts = signal<SocialPost[]>([]);
   readonly postComments = signal<Record<number, PostComment[]>>({});
   readonly postLikers = signal<Record<number, PostLiker[]>>({});
@@ -170,6 +181,8 @@ export class App {
       null,
   );
   private profilePostsRequestId = 0;
+  private feedRequestId = 0;
+  private feedSearchTimer?: ReturnType<typeof setTimeout>;
   private profileReturnPanel: Panel = 'home';
   private followStatusRequestId = 0;
   private accountSettingsLoaded = false;
@@ -206,12 +219,107 @@ export class App {
     { value: '❤️', label: 'Serce' },
     { value: '🎉', label: 'Świętowanie' },
     { value: '🚀', label: 'Rakieta' },
+    { value: '😊', label: 'Uśmiech z zamkniętymi oczami' },
+    { value: '😁', label: 'Szeroki uśmiech z oczami' },
+    { value: '😆', label: 'Radosny śmiech' },
+    { value: '😅', label: 'Uśmiech z potem' },
+    { value: '😮', label: 'Zaskoczenie' },
+    { value: '😎', label: 'Okulary przeciwsłoneczne' },
+    { value: '🥳', label: 'Impreza' },
+    { value: '🤩', label: 'Gwiazdki w oczach' },
+    { value: '🤗', label: 'Przytulenie' },
+    { value: '🙃', label: 'Odwrócony uśmiech' },
+    { value: '😴', label: 'Sen' },
+    { value: '😭', label: 'Głośny płacz' },
+    { value: '😱', label: 'Przerażenie' },
+    { value: '😬', label: 'Skrępowanie' },
+    { value: '😇', label: 'Anioł' },
+    { value: '🤭', label: 'Chichot' },
+    { value: '👋', label: 'Machanie' },
+    { value: '✋', label: 'Otwarta dłoń' },
+    { value: '👌', label: 'Okej' },
+    { value: '✌️', label: 'Znak zwycięstwa' },
+    { value: '🤞', label: 'Skrzyżowane palce' },
+    { value: '🤟', label: 'Kocham cię' },
+    { value: '👏', label: 'Brawa' },
+    { value: '🤝', label: 'Uścisk dłoni' },
+    { value: '💪', label: 'Siła' },
+    { value: '🫶', label: 'Serce z dłoni' },
+    { value: '🙋', label: 'Zgłoszenie się' },
+    { value: '🤷', label: 'Wzruszenie ramionami' },
+    { value: '💛', label: 'Żółte serce' },
+    { value: '💚', label: 'Zielone serce' },
+    { value: '💙', label: 'Niebieskie serce' },
+    { value: '💜', label: 'Fioletowe serce' },
+    { value: '🖤', label: 'Czarne serce' },
+    { value: '🤍', label: 'Białe serce' },
+    { value: '💖', label: 'Błyszczące serce' },
+    { value: '💘', label: 'Serce ze strzałą' },
+    { value: '💔', label: 'Złamane serce' },
+    { value: '❤️‍🔥', label: 'Płonące serce' },
+    { value: '🐶', label: 'Pies' },
+    { value: '🐱', label: 'Kot' },
+    { value: '🐼', label: 'Panda' },
+    { value: '🦊', label: 'Lis' },
+    { value: '🐸', label: 'Żaba' },
+    { value: '🐻', label: 'Niedźwiedź' },
+    { value: '🐵', label: 'Małpa' },
+    { value: '🐰', label: 'Królik' },
+    { value: '🍕', label: 'Pizza' },
+    { value: '🍔', label: 'Hamburger' },
+    { value: '🍟', label: 'Frytki' },
+    { value: '🌮', label: 'Taco' },
+    { value: '🍿', label: 'Popcorn' },
+    { value: '🍰', label: 'Ciasto' },
+    { value: '🍩', label: 'Pączek' },
+    { value: '🍓', label: 'Truskawka' },
+    { value: '🍎', label: 'Jabłko' },
+    { value: '☕', label: 'Kawa' },
+    { value: '🍺', label: 'Piwo' },
+    { value: '🥂', label: 'Toast' },
+    { value: '⚽', label: 'Piłka nożna' },
+    { value: '🏀', label: 'Koszykówka' },
+    { value: '🎮', label: 'Gra' },
+    { value: '🎵', label: 'Muzyka' },
+    { value: '🎤', label: 'Mikrofon' },
+    { value: '🎬', label: 'Film' },
+    { value: '🎨', label: 'Sztuka' },
+    { value: '☀️', label: 'Słońce' },
+    { value: '🌙', label: 'Księżyc' },
+    { value: '⭐', label: 'Gwiazdka' },
+    { value: '✨', label: 'Błysk' },
+    { value: '🌈', label: 'Tęcza' },
+    { value: '🔥', label: 'Ogień' },
+    { value: '❄️', label: 'Śnieg' },
+    { value: '🌊', label: 'Fala' },
+    { value: '🌸', label: 'Kwiat' },
+    { value: '🍀', label: 'Czterolistna koniczyna' },
+    { value: '🎁', label: 'Prezent' },
+    { value: '📸', label: 'Zdjęcie' },
+    { value: '💡', label: 'Pomysł' },
+    { value: '💯', label: 'Sto punktów' },
+    { value: '✅', label: 'Gotowe' },
+    { value: '❌', label: 'Nie' },
+    { value: '💬', label: 'Dymek' },
+    { value: '🔔', label: 'Dzwonek' },
+    { value: '👑', label: 'Korona' },
   ];
+  readonly reactionEmojis = this.messageEmojis.filter(({ value }) =>
+    REACTION_EMOJI_VALUES.has(value),
+  );
   readonly visibleMessages = computed(() => {
     const conversationId = this.selectedConversation()?.id;
     return conversationId === undefined
       ? []
       : this.realtime.messages().filter((message) => message.conversationId === conversationId);
+  });
+  readonly latestSentMessageId = computed(() => {
+    const username = this.auth.currentUser()?.username;
+    return username
+      ? (this.visibleMessages()
+          .filter((message) => message.senderUsername === username)
+          .at(-1)?.id ?? null)
+      : null;
   });
   readonly postForm = this.formBuilder.nonNullable.group({
     content: ['', [Validators.maxLength(2000)]],
@@ -289,7 +397,12 @@ export class App {
   });
 
   constructor() {
-    this.destroyRef.onDestroy(() => this.cancelVoiceRecording());
+    this.destroyRef.onDestroy(() => {
+      this.cancelVoiceRecording();
+      if (this.feedSearchTimer) {
+        clearTimeout(this.feedSearchTimer);
+      }
+    });
     effect(() => {
       const conversationId =
         this.activePanel() === 'chat' && this.documentVisible()
@@ -353,6 +466,78 @@ export class App {
         this.fail(error);
       },
     });
+  }
+
+  onFeedSearchInput(event: Event): void {
+    if (!(event.target instanceof HTMLInputElement)) {
+      return;
+    }
+
+    const search = event.target.value;
+    this.feedSearchInput.set(search);
+    if (this.feedSearchTimer) {
+      clearTimeout(this.feedSearchTimer);
+    }
+    this.feedSearchTimer = setTimeout(() => {
+      this.feedSearchTimer = undefined;
+      this.loadFeedSearch(search);
+    }, 250);
+  }
+
+  loadMoreFeedPosts(): void {
+    if (this.loadingFeedPosts() || !this.hasMoreFeedPosts()) {
+      return;
+    }
+    const oldestPost = this.feedPosts().at(-1);
+    if (!oldestPost) {
+      return;
+    }
+
+    const requestId = this.feedRequestId;
+    this.loadingFeedPosts.set(true);
+    this.api
+      .getPostFeedPage(this.feedSearchQuery(), oldestPost.createdAt, oldestPost.id)
+      .subscribe({
+        next: (page) => {
+          if (requestId !== this.feedRequestId) {
+            return;
+          }
+          this.feedPosts.update((posts) => {
+            const knownIds = new Set(posts.map((post) => post.id));
+            return [...posts, ...page.posts.filter((post) => !knownIds.has(post.id))];
+          });
+          this.hasMoreFeedPosts.set(page.hasMore);
+          this.loadingFeedPosts.set(false);
+        },
+        error: (error: unknown) => {
+          if (requestId !== this.feedRequestId) {
+            return;
+          }
+          this.loadingFeedPosts.set(false);
+          this.fail(error);
+        },
+      });
+  }
+
+  @HostListener('window:scroll')
+  onFeedScroll(): void {
+    const view = this.document.defaultView;
+    if (
+      this.activePanel() !== 'home' ||
+      !view ||
+      this.loadingFeedPosts() ||
+      !this.hasMoreFeedPosts()
+    ) {
+      return;
+    }
+
+    const scrollElement = this.document.scrollingElement ?? this.document.documentElement;
+    const scrollPosition = Math.max(scrollElement.scrollTop, view.scrollY);
+    const distanceToBottom =
+      scrollElement.scrollHeight - scrollPosition - view.innerHeight;
+    if (distanceToBottom <= 320) {
+      this.loadMoreFeedPosts();
+    }
   }
 
   onMessageListScroll(): void {
@@ -432,6 +617,25 @@ export class App {
     this.typingTimer = setTimeout(() => this.stopTyping(conversationId), 1200);
   }
 
+  onMessageInputFocus(): void {
+    this.composerFocused.set(true);
+    this.composerActionsExpanded.set(false);
+  }
+
+  onMessageInputBlur(event: FocusEvent): void {
+    const relatedTarget = event.relatedTarget;
+    if (relatedTarget instanceof Element && relatedTarget.closest('.composer')) {
+      return;
+    }
+
+    this.composerFocused.set(false);
+    this.composerActionsExpanded.set(false);
+  }
+
+  toggleComposerActions(): void {
+    this.composerActionsExpanded.update((expanded) => !expanded);
+  }
+
   private stopTyping(conversationId = this.typingConversationId): void {
     if (this.typingTimer) {
       clearTimeout(this.typingTimer);
@@ -467,6 +671,35 @@ export class App {
       return 'Wysłano';
     }
     return `Wyświetlono: ${message.readBy.map((reader) => reader.displayName).join(', ')}`;
+  }
+
+  hasCurrentUserReacted(message: ChatMessage): boolean {
+    const username = this.auth.currentUser()?.username;
+    return (
+      !!username && message.reactions.some((reaction) => reaction.usernames.includes(username))
+    );
+  }
+
+  isMessageMetaExpanded(messageId: number): boolean {
+    return (
+      this.messageMetaOverrides().get(messageId) ??
+      this.latestSentMessageId() === messageId
+    );
+  }
+
+  toggleMessageMeta(messageId: number, event: Event): void {
+    const target = event.target;
+    if (target instanceof Element && target.closest('audio, button, a, input')) {
+      return;
+    }
+
+    event.preventDefault();
+    const expanded = this.isMessageMetaExpanded(messageId);
+    this.messageMetaOverrides.update((overrides) => {
+      const next = new Map(overrides);
+      next.set(messageId, !expanded);
+      return next;
+    });
   }
 
   private handlePresenceUpdate(update: PresenceUpdate): void {
@@ -808,6 +1041,42 @@ export class App {
     this.removeExistingPostImage.set(false);
   }
 
+  private loadFeedSearch(search: string): void {
+    const query = search.trim();
+    this.feedSearchQuery.set(query);
+    this.feedPosts.set([]);
+    this.hasMoreFeedPosts.set(false);
+    const requestId = ++this.feedRequestId;
+    this.loadingFeedPosts.set(true);
+    this.api.getPostFeedPage(query).subscribe({
+      next: (page) => {
+        if (requestId !== this.feedRequestId) {
+          return;
+        }
+        this.feedPosts.set(page.posts);
+        this.hasMoreFeedPosts.set(page.hasMore);
+        this.loadingFeedPosts.set(false);
+      },
+      error: (error: unknown) => {
+        if (requestId !== this.feedRequestId) {
+          return;
+        }
+        this.loadingFeedPosts.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  private matchesFeedSearch(post: SocialPost): boolean {
+    const query = this.feedSearchQuery().toLowerCase();
+    return (
+      !query ||
+      [post.content, post.author.username, post.author.displayName].some((value) =>
+        value.toLowerCase().includes(query),
+      )
+    );
+  }
+
   submitPost(): void {
     if (this.savingPost() || this.postContent.invalid) {
       return;
@@ -834,12 +1103,16 @@ export class App {
       : savePost(null);
     request.pipe(timeout({ first: POST_SAVE_TIMEOUT_MS })).subscribe({
       next: (post) => {
-        this.feedPosts.update((posts) =>
-          [post, ...posts.filter((item) => item.id !== post.id)].sort(
+        this.feedPosts.update((posts) => {
+          const withoutPost = posts.filter((item) => item.id !== post.id);
+          if (!this.matchesFeedSearch(post)) {
+            return withoutPost;
+          }
+          return [post, ...withoutPost].sort(
             (first, second) =>
               new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime(),
-          ),
-        );
+          );
+        });
         this.profilePosts.update((posts) =>
           [post, ...posts.filter((item) => item.id !== post.id)].sort(
             (first, second) =>
@@ -1358,7 +1631,9 @@ export class App {
 
   selectConversation(conversation: Conversation): void {
     this.stopTyping();
+    this.mobileConversationListOpen.set(false);
     this.selectedConversation.set(conversation);
+    this.messageMetaOverrides.set(new Map());
     this.shouldStickToMessageBottom = true;
     this.messageHistoryRequestId++;
     this.emojiPickerOpen.set(false);
@@ -1381,6 +1656,10 @@ export class App {
     });
   }
 
+  showConversationList(): void {
+    this.mobileConversationListOpen.set(true);
+  }
+
   sendMessage(): void {
     const conversation = this.selectedConversation();
     const content = this.messageForm.controls.content.value.trim();
@@ -1395,6 +1674,7 @@ export class App {
     }
     try {
       this.realtime.send(conversation.id, content);
+      this.playSentMessageSound();
       this.stopTyping();
       this.messageForm.reset();
     } catch (error: unknown) {
@@ -1427,6 +1707,7 @@ export class App {
           this.realtime.messages.update((messages) =>
             messages.some((item) => item.id === message.id) ? messages : [...messages, message],
           );
+          this.playSentMessageSound();
           this.messageForm.reset();
           this.stopTyping();
           this.sendingImage.set(false);
@@ -1592,6 +1873,7 @@ export class App {
         this.realtime.messages.update((messages) =>
           messages.some((item) => item.id === message.id) ? messages : [...messages, message],
         );
+        this.playSentMessageSound();
         this.sendingVoice.set(false);
       },
       error: (error: unknown) => {
@@ -2012,9 +2294,11 @@ export class App {
   }
 
   private loadDashboard(): void {
+    const feedRequestId = ++this.feedRequestId;
+    this.loadingFeedPosts.set(true);
     forkJoin({
       profile: this.api.getProfile(),
-      posts: this.api.getPosts(),
+      posts: this.api.getPostFeedPage(this.feedSearchQuery()),
       friends: this.api.getFriends(),
       requests: this.api.getRequests(),
       suggestions: this.api.getSuggestions(),
@@ -2023,7 +2307,11 @@ export class App {
       next: ({ profile, posts, friends, requests, suggestions, conversations }) => {
         this.auth.currentUser.set(profile);
         this.restoreThemePreference(profile.id);
-        this.feedPosts.set(posts);
+        if (feedRequestId === this.feedRequestId) {
+          this.feedPosts.set(posts.posts);
+          this.hasMoreFeedPosts.set(posts.hasMore);
+          this.loadingFeedPosts.set(false);
+        }
         this.friends.set(friends);
         this.requests.set(requests);
         this.suggestions.set(suggestions);
@@ -2067,7 +2355,12 @@ export class App {
           this.selectConversation(conversations[0]);
         }
       },
-      error: (error: unknown) => this.fail(error),
+      error: (error: unknown) => {
+        if (feedRequestId === this.feedRequestId) {
+          this.loadingFeedPosts.set(false);
+        }
+        this.fail(error);
+      },
     });
   }
 
@@ -2173,6 +2466,11 @@ export class App {
   }
 
   private clearDashboard(): void {
+    this.feedRequestId++;
+    if (this.feedSearchTimer) {
+      clearTimeout(this.feedSearchTimer);
+      this.feedSearchTimer = undefined;
+    }
     this.followStatusRequestId++;
     this.accountSettingsLoaded = false;
     this.accountSettingsLoading.set(false);
@@ -2188,6 +2486,10 @@ export class App {
     this.adminMutationPending.set(false);
     this.conversations.set([]);
     this.feedPosts.set([]);
+    this.feedSearchInput.set('');
+    this.feedSearchQuery.set('');
+    this.loadingFeedPosts.set(false);
+    this.hasMoreFeedPosts.set(false);
     this.profilePosts.set([]);
     this.viewedProfile.set(null);
     this.viewedProfileFollowed.set(false);
@@ -2294,37 +2596,50 @@ export class App {
     }
   }
 
+  private playSentMessageSound(): void {
+    if (this.notificationSoundEnabled()) {
+      this.playNotificationSound();
+    }
+  }
+
   private playNotificationSound(): void {
     if (typeof window.AudioContext === 'undefined') {
       this.errorMessage.set('Ta przeglądarka nie obsługuje dźwięków powiadomień.');
       return;
     }
-    const context = new window.AudioContext();
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.type = 'sine';
-    oscillator.frequency.setValueAtTime(740, context.currentTime);
-    oscillator.frequency.setValueAtTime(980, context.currentTime + 0.12);
-    gain.gain.setValueAtTime(0.0001, context.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.08, context.currentTime + 0.025);
-    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.32);
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    oscillator.onended = () => void context.close();
-    const start = () => {
-      oscillator.start();
-      oscillator.stop(context.currentTime + 0.34);
-    };
-    if (context.state === 'suspended') {
-      void context
-        .resume()
-        .then(start)
-        .catch(() => {
-          this.errorMessage.set('Nie udało się odtworzyć dźwięku powiadomienia.');
-          void context.close();
-        });
-    } else {
-      start();
+    let context: AudioContext | undefined;
+    try {
+      context = new window.AudioContext();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      oscillator.type = 'sine';
+      oscillator.frequency.setValueAtTime(740, context.currentTime);
+      oscillator.frequency.setValueAtTime(980, context.currentTime + 0.12);
+      gain.gain.setValueAtTime(0.0001, context.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.14, context.currentTime + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.32);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.onended = () => void context?.close();
+      const audioContext = context;
+      const start = () => {
+        oscillator.start();
+        oscillator.stop(audioContext.currentTime + 0.34);
+      };
+      if (audioContext.state === 'suspended') {
+        void audioContext
+          .resume()
+          .then(start)
+          .catch(() => {
+            this.errorMessage.set('Nie udało się odtworzyć dźwięku powiadomienia.');
+            void audioContext.close();
+          });
+      } else {
+        start();
+      }
+    } catch {
+      this.errorMessage.set('Nie udało się odtworzyć dźwięku powiadomienia.');
+      void context?.close();
     }
   }
 
@@ -2340,7 +2655,7 @@ export class App {
           next: () => {
             const requestPath = error.url?.split('?')[0] ?? 'API';
             this.errorMessage.set(
-              `Nie udało się wykonać żądania ${requestPath}. Spróbuj ponownie.`,
+              `Żądanie ${requestPath} zwróciło HTTP 401, ale sesja nadal działa. Spróbuj ponownie.`,
             );
           },
           error: (sessionError: unknown) => {

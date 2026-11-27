@@ -357,11 +357,13 @@ p {
   z-index: 5;
   top: 5.2rem;
   left: 50%;
+  box-sizing: border-box;
   max-width: min(32rem, calc(100vw - 2rem));
   padding: 0.8rem 1.1rem;
   transform: translateX(-50%);
   border-radius: 0.75rem;
   box-shadow: 0 0.5rem 2rem var(--bebok-shadow);
+  overflow-wrap: anywhere;
 }
 .error-notice {
   background: var(--bebok-danger-surface);
@@ -603,6 +605,22 @@ p {
 .feed-page {
   width: min(100%, 48rem);
   margin-inline: auto;
+}
+.feed-search {
+  width: min(100%, 32rem);
+  margin: 0 auto 1rem;
+}
+.feed-search mat-form-field {
+  width: 100%;
+}
+.feed-load-status {
+  margin: 1rem 0;
+  color: var(--bebok-muted);
+  text-align: center;
+}
+.feed-load-more {
+  display: block;
+  margin: 1rem auto 0;
 }
 .post-composer-card {
   margin-bottom: 1.1rem;
@@ -1257,6 +1275,9 @@ button.post-author {
   padding: 0.85rem 1.25rem;
   border-bottom: 1px solid var(--bebok-border);
 }
+.mobile-chat-back {
+  display: none;
+}
 .chat-header-copy {
   min-width: 0;
 }
@@ -1354,17 +1375,23 @@ button.post-author {
   justify-content: flex-end;
 }
 .message-card {
+  position: relative;
   width: fit-content;
   max-width: min(80%, 33rem);
 }
 .message-bubble {
   max-width: 100%;
-  padding: 0.7rem 0.9rem 0.45rem;
+  padding: 2px 10px;
   border: 1px solid var(--bebok-border);
   border-radius: 1rem 1rem 1rem 0.3rem;
   background: var(--bebok-surface);
   color: var(--bebok-ink);
+  cursor: pointer;
   box-shadow: 0 2px 6px var(--bebok-shadow);
+}
+.message-bubble:focus-visible {
+  outline: 2px solid var(--bebok-purple);
+  outline-offset: 2px;
 }
 .message-image {
   display: block;
@@ -1391,11 +1418,28 @@ button.post-author {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.message-meta-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 180ms ease,
+    opacity 180ms ease;
+}
+.message-meta-collapse.expanded {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.message-meta-collapse > .message-meta {
+  min-height: 0;
+  overflow: hidden;
+}
 .message-meta {
   display: flex;
   justify-content: flex-end;
   align-items: center;
   gap: 0.4rem;
+  padding-right: 1.5rem;
   color: var(--bebok-muted);
   font-size: 0.68rem;
 }
@@ -1448,6 +1492,9 @@ button.post-author {
   .typing-dots span {
     animation: none;
   }
+  .message-meta-collapse {
+    transition: none;
+  }
 }
 .message-actions,
 .message-reactions {
@@ -1457,7 +1504,28 @@ button.post-author {
   gap: 0.3rem;
 }
 .message-actions {
+  position: absolute;
+  right: 0;
+  bottom: -0.55rem;
+  left: 0;
+  display: flex;
+  min-height: 2rem;
+  justify-content: flex-end;
+  pointer-events: none;
+  z-index: 2;
+}
+.message-reaction-toggle,
+.message-reaction-picker {
+  pointer-events: auto;
+}
+.message-reaction-toggle {
+  margin-right: -0.65rem;
+}
+.message-reactions {
   margin: 0.25rem 0.2rem 0;
+}
+.message-row.mine .message-reactions {
+  justify-content: flex-end;
 }
 .reaction-chip {
   padding: 0.15rem 0.5rem;
@@ -1485,11 +1553,28 @@ button.post-author {
   width: 2rem;
   height: 2rem;
   place-items: center;
-  border: 1px solid var(--bebok-border);
+  border: 0;
   border-radius: 50%;
-  background: var(--bebok-surface);
+  background: transparent;
+  color: var(--bebok-muted);
   cursor: pointer;
-  font-size: 1rem;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.message-reaction-toggle:hover,
+.message-reaction-toggle:focus-visible {
+  background: var(--bebok-surface-soft);
+  color: var(--bebok-ink);
+}
+.message-reaction-toggle svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
 }
 .composer {
   display: flex;
@@ -1501,6 +1586,20 @@ button.post-author {
 .composer mat-form-field {
   flex: 1;
   min-width: 0;
+}
+.composer-actions {
+  display: flex;
+  max-width: 12rem;
+  align-items: center;
+  gap: 0.7rem;
+  overflow: hidden;
+  transition:
+    max-width 180ms ease,
+    opacity 140ms ease;
+}
+.composer .composer-actions-toggle,
+.composer .mobile-emoji-toggle {
+  display: none;
 }
 .composer .chat-image-toggle {
   min-width: 2.5rem;
@@ -1526,8 +1625,7 @@ button.post-author {
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
 }
-.emoji-picker,
-.message-reaction-picker {
+.emoji-picker {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
@@ -1535,13 +1633,58 @@ button.post-author {
   border-top: 1px solid var(--bebok-border);
   background: var(--bebok-surface);
 }
-.message-reaction-picker {
-  align-items: center;
+.emoji-picker {
+  max-height: 9rem;
+  align-content: flex-start;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
 }
-.message-reaction-picker > span {
-  margin-right: 0.25rem;
+.message-reaction-picker {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.35rem);
+  z-index: 5;
+  display: grid;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 2rem));
+  grid-template-rows: auto auto;
+  gap: 0.2rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.75rem;
+  background: var(--bebok-surface);
+  box-shadow: 0 0.4rem 1rem var(--bebok-shadow);
+}
+.message-row:first-of-type .message-reaction-picker {
+  top: calc(100% + 0.35rem);
+  bottom: auto;
+}
+.message-row:not(.mine) .message-reaction-picker {
+  right: auto;
+  left: 0;
+}
+.message-reaction-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.message-reaction-picker-header > span {
   color: var(--bebok-muted);
   font-size: 0.8rem;
+}
+.message-reaction-picker-options {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.2rem;
+}
+.message-reaction-picker-options .emoji-option {
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 2rem;
+  border-radius: 50%;
+  font-size: 1.15rem;
 }
 .emoji-option {
   display: grid;
@@ -1553,6 +1696,8 @@ button.post-author {
   background: transparent;
   cursor: pointer;
   font-size: 1.35rem;
+  line-height: 1;
+  padding: 0;
 }
 .emoji-option:hover,
 .emoji-option:focus-visible,
@@ -1571,11 +1716,19 @@ button.post-author {
   cursor: pointer;
   font-size: 1.4rem;
 }
+.message-reaction-picker .close-reaction-picker {
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 2rem;
+}
 .composer .emoji-toggle {
   min-width: 3rem;
   flex: 0 0 3rem;
   padding: 0;
   font-size: 1.25rem;
+}
+.chat-send-icon {
+  display: none;
 }
 .empty-state {
   display: grid;
@@ -1709,27 +1862,144 @@ button.post-author {
   .chat-layout {
     min-height: 0;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .chat-layout.mobile-conversation-list-open .conversation-panel {
+    display: flex;
+  }
+  .chat-layout.mobile-conversation-list-open .chat-panel {
+    display: none;
+  }
+  .chat-layout:not(.mobile-conversation-list-open) .conversation-panel {
+    display: none;
+  }
+  .chat-layout:not(.mobile-conversation-list-open) .chat-panel {
+    display: flex;
   }
   .composer {
-    gap: 0.3rem;
-    padding-inline: 0.55rem;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.55rem 0.5rem calc(0.55rem + env(safe-area-inset-bottom));
   }
-  .composer .emoji-toggle {
-    min-width: 2.4rem;
-    flex-basis: 2.4rem;
+  .composer-actions {
+    gap: 0.35rem;
   }
-  .composer .chat-voice-toggle {
-    min-width: 2.4rem;
-    flex-basis: 2.4rem;
+  .composer .composer-actions-toggle {
+    display: inline-flex;
+    width: 0;
+    height: 2.15rem;
+    min-width: 0;
+    min-height: 2.15rem;
+    flex: 0 0 0;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 0;
+    border-radius: 50%;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      width 180ms ease,
+      min-width 180ms ease,
+      flex-basis 180ms ease,
+      opacity 140ms ease;
+  }
+  .composer.composer-focused .composer-actions-toggle {
+    width: 2.15rem;
+    min-width: 2.15rem;
+    flex-basis: 2.15rem;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+  .composer-actions-toggle svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+  .composer.composer-focused:not(.composer-actions-expanded) .composer-actions {
+    max-width: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .composer button {
+    min-height: 2.15rem;
+  }
+  .composer .desktop-emoji-toggle {
+    display: none;
+  }
+  .composer .mobile-emoji-toggle {
+    display: inline-flex;
+    width: 2.15rem;
+    height: 2.15rem;
+    min-width: 2.15rem;
+    min-height: 2.15rem;
+    margin-right: 4px;
+    border-radius: 50%;
+    font-size: 1.05rem;
+  }
+  .composer .chat-image-toggle,
+  .composer .chat-voice-toggle,
+  .composer .chat-voice-cancel {
+    width: 2.15rem;
+    height: 2.15rem;
+    min-width: 2.15rem;
+    flex-basis: 2.15rem;
+    border-radius: 50%;
+    font-size: 1rem;
+  }
+  .composer .chat-voice-cancel {
+    min-width: 1.9rem;
+    flex-basis: 1.9rem;
+  }
+  .composer mat-form-field {
+    align-self: center;
+    margin: 0;
+    --mat-form-field-container-height: 2.65rem;
+    --mat-form-field-container-vertical-padding: 0.5rem;
+    --mat-form-field-outlined-container-shape: 20px;
+  }
+  .composer .mat-mdc-form-field-infix {
+    min-height: 2.35rem;
+    padding: 0.4rem 0;
+  }
+  .composer .mat-mdc-form-field-subscript-wrapper {
+    display: none;
+  }
+  .composer .chat-send-button {
+    width: 2.35rem;
+    height: 2.35rem;
+    min-width: 2.35rem;
+    min-height: 2.35rem;
+    flex: 0 0 2.35rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .chat-send-label {
+    display: none;
+  }
+  .chat-send-icon {
+    display: block;
+    width: 1.2rem;
+    height: 1.2rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
   }
   .conversation-panel {
-    max-height: 13rem;
+    max-height: none;
     border-right: 0;
-    border-bottom: 1px solid var(--bebok-border);
+    border-bottom: 0;
   }
   .conversation-panel.group-creation-active {
-    max-height: min(52dvh, 28rem);
+    max-height: none;
     overflow-y: auto;
   }
   .conversation-panel.group-creation-active .conversation-list {
@@ -1745,19 +2015,45 @@ button.post-author {
     font-size: 1.5rem;
   }
   .conversation-list {
-    display: flex;
+    display: grid;
+    flex: 1;
+    gap: 0.25rem;
     min-width: 0;
-    overflow: auto hidden;
-    padding: 0 0.5rem;
+    min-height: 0;
+    overflow: auto;
+    padding: 0.35rem;
   }
   .group-creation-form {
     max-height: min(42dvh, 22rem);
   }
   .conversation-item {
-    width: auto;
-    min-width: 10rem;
-    padding: 0.55rem;
+    width: 100%;
+    min-width: 0;
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--bebok-border) 60%, transparent);
     border-radius: 0.65rem;
+  }
+  .chat-header {
+    gap: 0.55rem;
+    padding: 0.65rem 0.75rem;
+  }
+  .chat-header-copy {
+    flex: 1;
+  }
+  .mobile-chat-back {
+    display: inline-flex;
+    width: 2.5rem;
+    height: 2.5rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bebok-surface-soft);
+    color: var(--bebok-ink);
+    cursor: pointer;
+    font-size: 1.4rem;
   }
   .conversation-item .avatar {
     width: 2.3rem;

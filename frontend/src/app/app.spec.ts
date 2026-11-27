@@ -38,6 +38,7 @@ describe('App', () => {
       getProfile: () => of({}),
       getUserProfile: () => of({}),
       getPosts: () => of([]),
+      getPostFeedPage: () => of({ posts: [], hasMore: false }),
       getPostsForUser: () => of([]),
       getFollowStatus: () => of({ following: false }),
       setProfileFollowed: () => of({ following: false }),
@@ -211,6 +212,74 @@ describe('App', () => {
 
     expect(click.defaultPrevented).toBe(true);
     expect(fixture.componentInstance.activePanel()).toBe('home');
+  });
+
+  it('loads the next feed page on scroll and resets pagination for search', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const makePost = (id: number, content: string): SocialPost => {
+      const createdAt = new Date(Date.UTC(2026, 0, id)).toISOString();
+      return {
+        id,
+        author: profile,
+        content,
+        imageUrl: null,
+        createdAt,
+        updatedAt: createdAt,
+        likeCount: 0,
+        commentCount: 0,
+        likedByCurrentUser: false,
+      };
+    };
+    const firstPage = Array.from({ length: 8 }, (_, index) =>
+      makePost(20 - index, `Post ${20 - index}`),
+    );
+    const nextPost = makePost(12, 'Next post');
+    const searchedPost = makePost(30, 'A matching post');
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    const getPostFeedPage = vi
+      .spyOn(api, 'getPostFeedPage')
+      .mockReturnValueOnce(of({ posts: firstPage, hasMore: true }))
+      .mockReturnValueOnce(of({ posts: [nextPost], hasMore: false }))
+      .mockReturnValueOnce(of({ posts: [searchedPost], hasMore: false }));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance;
+    expect(component.feedPosts()).toHaveLength(8);
+    expect(component.hasMoreFeedPosts()).toBe(true);
+
+    component.onFeedScroll();
+    expect(getPostFeedPage).toHaveBeenNthCalledWith(2, '', firstPage[7].createdAt, firstPage[7].id);
+    expect(component.feedPosts()).toHaveLength(9);
+    expect(component.feedPosts().at(-1)?.id).toBe(nextPost.id);
+    expect(component.hasMoreFeedPosts()).toBe(false);
+
+    const searchInput = fixture.nativeElement.querySelector(
+      '.feed-search input',
+    ) as HTMLInputElement;
+    searchInput.value = 'matching';
+    searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(getPostFeedPage).toHaveBeenNthCalledWith(3, 'matching');
+    expect(component.feedPosts()).toEqual([searchedPost]);
+    expect(component.hasMoreFeedPosts()).toBe(false);
   });
 
   it('shows group creation with too few friends and prevents native form submission', async () => {
@@ -436,6 +505,39 @@ describe('App', () => {
     );
   });
 
+  it('includes the HTTP status when an API request fails but the session is still valid', () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getPostLikers').mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 401,
+            url: '/api/chats/5/messages/image',
+          }),
+      ),
+    );
+    const fixture = TestBed.createComponent(App);
+
+    fixture.componentInstance.loadPostLikers(17);
+
+    expect(fixture.componentInstance.errorMessage()).toBe(
+      'Żądanie /api/chats/5/messages/image zwróciło HTTP 401, ale sesja nadal działa. Spróbuj ponownie.',
+    );
+  });
+
   it('updates account identifiers and changes the password from settings', async () => {
     const profile: Profile = {
       id: 8,
@@ -553,7 +655,7 @@ describe('App', () => {
     vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
     const api = TestBed.inject(SocialApiService);
     vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
-    vi.spyOn(api, 'getPosts').mockReturnValue(of([post]));
+    vi.spyOn(api, 'getPostFeedPage').mockReturnValue(of({ posts: [post], hasMore: false }));
     const createPost = vi.spyOn(api, 'createPost').mockReturnValue(of(createdPost));
     const updatePost = vi.spyOn(api, 'updatePost').mockReturnValue(of(editedPost));
     const setPostLiked = vi.spyOn(api, 'setPostLiked').mockReturnValue(of(likedPost));
@@ -1172,6 +1274,63 @@ describe('App', () => {
     );
   });
 
+  it('switches between a mobile conversation and the full conversation list', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: 'Cześć!',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const component = fixture.componentInstance;
+    component.setActivePanel('chat');
+    component.conversations.set([conversation]);
+    component.selectConversation(conversation);
+    fixture.detectChanges();
+
+    const chatLayout = fixture.nativeElement.querySelector('.chat-layout') as HTMLElement;
+    expect(component.mobileConversationListOpen()).toBe(false);
+    expect(chatLayout.classList.contains('mobile-conversation-list-open')).toBe(false);
+
+    (fixture.nativeElement.querySelector('.mobile-chat-back') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(component.mobileConversationListOpen()).toBe(true);
+    expect(chatLayout.classList.contains('mobile-conversation-list-open')).toBe(true);
+    expect(fixture.nativeElement.querySelector('.conversation-heading h1')?.textContent).toContain(
+      'Wiadomości',
+    );
+    expect(fixture.nativeElement.querySelector('.new-group-button')?.textContent).toContain(
+      'Nowa grupa',
+    );
+    expect(
+      fixture.nativeElement
+        .querySelector('.chat-send-button')
+        ?.getAttribute('aria-label'),
+    ).toBe('Wyślij wiadomość');
+
+    (fixture.nativeElement.querySelector('.conversation-item') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(component.mobileConversationListOpen()).toBe(false);
+  });
+
   it('shows when the friend is typing and sends the local typing state', async () => {
     const profile: Profile = {
       id: 1,
@@ -1621,6 +1780,25 @@ describe('App', () => {
     app.messageForm.controls.content.setValue('Hello');
     fixture.detectChanges();
     input.focus();
+    fixture.detectChanges();
+    expect(app.composerFocused()).toBe(true);
+
+    const actionsToggle = fixture.nativeElement.querySelector(
+      '.composer-actions-toggle',
+    ) as HTMLButtonElement;
+    actionsToggle.click();
+    fixture.detectChanges();
+    expect(app.composerActionsExpanded()).toBe(true);
+    expect(actionsToggle.getAttribute('aria-expanded')).toBe('true');
+    actionsToggle.click();
+    fixture.detectChanges();
+    expect(app.composerActionsExpanded()).toBe(false);
+    expect(actionsToggle.getAttribute('aria-expanded')).toBe('false');
+
+    const mobileEmojiToggle = fixture.nativeElement.querySelector(
+      '.mobile-emoji-toggle',
+    ) as HTMLButtonElement;
+    expect(mobileEmojiToggle.getAttribute('aria-label')).toBe('Wybierz emoji');
     input.setSelectionRange(1, 3);
 
     const toggle = fixture.nativeElement.querySelector('.emoji-toggle') as HTMLButtonElement;
@@ -1666,21 +1844,29 @@ describe('App', () => {
       content: 'Hello!',
       sentAt: '2026-01-01T00:00:00Z',
       displayedAt: null,
-      reactions: [],
+      reactions: [{ emoji: '❤️', usernames: ['bea'] }],
       imageUrl: null,
       audioUrl: null,
       readBy: [],
     };
     const updatedMessage = {
       ...message,
-      reactions: [{ emoji: '😀', usernames: ['ada'] }],
+      reactions: [
+        { emoji: '❤️', usernames: ['bea'] },
+        { emoji: '😀', usernames: ['ada'] },
+      ],
+    };
+    const updatedMessageAfterRemoval = {
+      ...message,
+      reactions: [{ emoji: '❤️', usernames: ['bea'] }],
     };
     const realtime = TestBed.inject(ChatRealtimeService);
     realtime.messages.set([message]);
     const api = TestBed.inject(SocialApiService);
     const toggleReaction = vi
       .spyOn(api, 'toggleMessageReaction')
-      .mockReturnValue(of(updatedMessage));
+      .mockReturnValueOnce(of(updatedMessage))
+      .mockReturnValueOnce(of(updatedMessageAfterRemoval));
     const fixture = TestBed.createComponent(App);
     fixture.componentInstance.setActivePanel('chat');
     fixture.componentInstance.selectedConversation.set(conversation);
@@ -1688,14 +1874,18 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    expect(fixture.nativeElement.querySelector('.message-reaction-toggle')).toBeTruthy();
     const reactionToggle = fixture.nativeElement.querySelector(
       '.message-reaction-toggle',
     ) as HTMLButtonElement;
     reactionToggle.click();
     fixture.detectChanges();
-    const emojiButton = fixture.nativeElement.querySelector(
-      '.message-reaction-picker .emoji-option',
-    ) as HTMLButtonElement;
+    const reactionOptions = fixture.nativeElement.querySelectorAll(
+      '.message-reaction-picker-options .emoji-option',
+    ) as NodeListOf<HTMLButtonElement>;
+    expect(reactionOptions).toHaveLength(7);
+    expect(Array.from(reactionOptions).map((button) => button.textContent?.trim())).toContain('😮');
+    const emojiButton = reactionOptions[0];
     emojiButton.click();
     fixture.detectChanges();
     await fixture.whenStable();
@@ -1703,6 +1893,112 @@ describe('App', () => {
     expect(toggleReaction).toHaveBeenCalledWith(conversation.id, message.id, '😀');
     expect(realtime.messages()[0].reactions).toEqual(updatedMessage.reactions);
     expect(fixture.nativeElement.querySelector('.reaction-chip.selected')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.message-reaction-toggle')).toBeNull();
+
+    const myReactionChip = fixture.nativeElement.querySelector(
+      '.reaction-chip.selected',
+    ) as HTMLButtonElement;
+    myReactionChip.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(toggleReaction).toHaveBeenCalledTimes(2);
+    expect(realtime.messages()[0].reactions).toEqual(updatedMessageAfterRemoval.reactions);
+    expect(fixture.nativeElement.querySelector('.message-reaction-toggle')).toBeTruthy();
+  });
+
+  it('shows metadata for the latest sent message and expands it for other messages', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const incomingMessage: ChatMessage = {
+      id: 11,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: 'Earlier',
+      sentAt: '2026-01-01T00:00:00Z',
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      audioUrl: null,
+      readBy: [],
+    };
+    const latestSentMessage: ChatMessage = {
+      ...incomingMessage,
+      id: 12,
+      senderUsername: 'ada',
+      content: 'Sent by me',
+    };
+    const latestIncomingMessage: ChatMessage = {
+      ...incomingMessage,
+      id: 13,
+      content: 'Latest received',
+    };
+    const voiceMessage: ChatMessage = {
+      ...incomingMessage,
+      id: 14,
+      content: '',
+      audioUrl: '/api/chats/10/messages/14/audio',
+    };
+    TestBed.inject(ChatRealtimeService).messages.set([
+      incomingMessage,
+      latestSentMessage,
+      latestIncomingMessage,
+      voiceMessage,
+    ]);
+
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(conversation);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const bubbles = fixture.nativeElement.querySelectorAll(
+      '.message-bubble',
+    ) as NodeListOf<HTMLElement>;
+    expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
+      1,
+    );
+    expect(bubbles[1].getAttribute('aria-expanded')).toBe('true');
+    expect(bubbles[0].getAttribute('aria-expanded')).toBe('false');
+
+    bubbles[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
+      2,
+    );
+
+    bubbles[0].click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
+      1,
+    );
+
+    const audio = bubbles[3].querySelector('audio') as HTMLAudioElement;
+    audio.dispatchEvent(new Event('click', { bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
+      1,
+    );
   });
 
   it('does not show the sign-in form while restoring a session', () => {

@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,6 +24,8 @@ public class PostService {
     private static final int MAX_CONTENT_LENGTH = 2000;
     private static final int MAX_COMMENT_LENGTH = 1000;
     private static final int COMMENT_PAGE_SIZE = 20;
+    private static final int FEED_PAGE_SIZE = 8;
+    private static final int MAX_FEED_SEARCH_LENGTH = 100;
 
     private final PostRepository posts;
     private final PostLikeRepository likes;
@@ -61,6 +64,35 @@ public class PostService {
                 .map(UserAccount::getId)
                 .forEach(authorIds::add);
         return postViews(posts.findTop50ByAuthor_IdInOrderByCreatedAtDesc(authorIds), currentUser);
+    }
+
+    @Transactional
+    public PostFeedPage feedPage(
+            UserAccount currentUser, String search, Instant beforeCreatedAt, Long beforeId) {
+        if ((beforeCreatedAt == null) != (beforeId == null)) {
+            throw new IllegalArgumentException("Kursor wpisów jest nieprawidłowy");
+        }
+        var normalizedSearch = search == null ? "" : search.trim();
+        if (normalizedSearch.length() > MAX_FEED_SEARCH_LENGTH) {
+            throw new IllegalArgumentException("Fraza wyszukiwania może mieć maksymalnie 100 znaków");
+        }
+
+        var authorIds = new LinkedHashSet<Long>();
+        authorIds.add(currentUser.getId());
+        friendships.findAcceptedFor(currentUser).stream()
+                .map(friendship -> otherUser(friendship, currentUser))
+                .map(UserAccount::getId)
+                .forEach(authorIds::add);
+        var page = posts.findFeedPage(
+                authorIds,
+                normalizedSearch,
+                beforeCreatedAt != null,
+                beforeCreatedAt,
+                beforeId,
+                PageRequest.of(0, FEED_PAGE_SIZE + 1));
+        var hasMore = page.size() > FEED_PAGE_SIZE;
+        var visiblePage = hasMore ? page.subList(0, FEED_PAGE_SIZE) : page;
+        return new PostFeedPage(postViews(visiblePage, currentUser), hasMore);
     }
 
     @Transactional

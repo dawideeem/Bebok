@@ -37,7 +37,7 @@
 
       <form [formGroup]="authForm" (ngSubmit)="submitAuth()" class="form-stack">
         @if (registerMode()) {
-          <mat-form-field appearance="outline">
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
             <mat-label>Jak mamy Cię nazywać?</mat-label>
             <input matInput formControlName="displayName" autocomplete="name" />
             @if (authForm.controls.displayName.hasError('required')) {
@@ -421,6 +421,21 @@
           <p class="muted">Zobacz, co nowego u Ciebie i Twoich znajomych.</p>
         </header>
 
+        <div class="feed-search">
+          <mat-form-field appearance="outline">
+            <mat-label>Szukaj postów</mat-label>
+            <input
+              matInput
+              type="search"
+              maxlength="100"
+              autocomplete="off"
+              [value]="feedSearchInput()"
+              (input)="onFeedSearchInput($event)"
+            />
+            <mat-hint>Szukaj po treści wpisu lub nazwie autora</mat-hint>
+          </mat-form-field>
+        </div>
+
         <mat-card class="content-card post-composer-card">
           <h2>{{ editingPost() ? 'Edytuj wpis' : 'Co u Ciebie?' }}</h2>
           <form [formGroup]="postForm" (ngSubmit)="submitPost()" class="post-composer">
@@ -521,14 +536,34 @@
               ></ng-container>
             </article>
           } @empty {
-            <mat-card class="content-card post-empty">
-              <h2>Tu na razie spokojnie</h2>
-              <p class="muted">
-                Opublikuj pierwszy wpis albo dodaj znajomych, by zobaczyć ich aktualności.
-              </p>
-            </mat-card>
+            @if (loadingFeedPosts()) {
+              <p class="feed-load-status" role="status">Wczytywanie wpisów…</p>
+            } @else {
+              <mat-card class="content-card post-empty">
+                <h2>{{ feedSearchQuery() ? 'Brak wyników' : 'Tu na razie spokojnie' }}</h2>
+                @if (feedSearchQuery()) {
+                  <p class="muted">Nie znaleźliśmy wpisów pasujących do tej frazy.</p>
+                } @else {
+                  <p class="muted">
+                    Opublikuj pierwszy wpis albo dodaj znajomych, by zobaczyć ich aktualności.
+                  </p>
+                }
+              </mat-card>
+            }
           }
         </section>
+        @if (feedPosts().length && loadingFeedPosts()) {
+          <p class="feed-load-status" role="status">Wczytywanie kolejnych wpisów…</p>
+        } @else if (feedPosts().length && hasMoreFeedPosts()) {
+          <button
+            mat-button
+            type="button"
+            class="feed-load-more"
+            (click)="loadMoreFeedPosts()"
+          >
+            Załaduj kolejne wpisy
+          </button>
+        }
       </section>
     } @else if (activePanel() === 'profile') {
       @if (viewedProfile(); as profile) {
@@ -1295,6 +1330,9 @@
     } @else {
       <section
         class="chat-layout"
+        [class.mobile-conversation-list-open]="
+          mobileConversationListOpen() || !selectedConversation()
+        "
         aria-label="Wiadomości"
         animate.enter="tab-enter"
       >
@@ -1398,6 +1436,15 @@
         <section class="chat-panel" aria-label="Wybrana rozmowa">
           @if (selectedConversation(); as conversation) {
             <header class="chat-header">
+              <button
+                class="mobile-chat-back"
+                type="button"
+                aria-label="Wróć do listy rozmów"
+                title="Wróć do listy rozmów"
+                (click)="showConversationList()"
+              >
+                <span aria-hidden="true">←</span>
+              </button>
               @if (conversation.group) {
                 <app-profile-avatar
                   [displayName]="conversationTitle(conversation)"
@@ -1481,7 +1528,15 @@
                   [class.mine]="message.senderUsername === auth.currentUser()?.username"
                 >
                   <div class="message-card">
-                    <div class="message-bubble">
+                    <div
+                      class="message-bubble"
+                      [attr.role]="message.audioUrl ? 'group' : 'button'"
+                      tabindex="0"
+                      [attr.aria-expanded]="isMessageMetaExpanded(message.id)"
+                      (click)="toggleMessageMeta(message.id, $event)"
+                      (keydown.enter)="toggleMessageMeta(message.id, $event)"
+                      (keydown.space)="toggleMessageMeta(message.id, $event)"
+                    >
                       @if (message.imageUrl) {
                         <img
                           class="message-image"
@@ -1503,52 +1558,99 @@
                       @if (message.content) {
                         <p>{{ message.content }}</p>
                       }
-                      <div class="message-meta">
-                        <time [attr.datetime]="message.sentAt">{{
-                          message.sentAt | date: 'shortTime'
-                        }}</time>
-                        @if (message.senderUsername === auth.currentUser()?.username) {
-                          <span class="message-status" [title]="messageStatusLabel(message)">
-                            {{ messageStatusLabel(message) }}
-                          </span>
-                        }
-                      </div>
-                    </div>
-                    <div class="message-actions">
-                      @if (message.reactions.length) {
-                        <div class="message-reactions" aria-label="Reakcje">
-                          @for (reaction of message.reactions; track reaction.emoji) {
-                            <button
-                              class="reaction-chip"
-                              type="button"
-                              [class.selected]="
-                                reaction.usernames.includes(auth.currentUser()?.username ?? '')
-                              "
-                              [attr.aria-pressed]="
-                                reaction.usernames.includes(auth.currentUser()?.username ?? '')
-                              "
-                              [attr.aria-label]="
-                                'Reakcja ' + reaction.emoji + ', ' + reaction.usernames.length
-                              "
-                              [disabled]="pendingReactionMessageIds().has(message.id)"
-                              (click)="toggleMessageReaction(message.id, reaction.emoji)"
-                            >
-                              {{ reaction.emoji }} {{ reaction.usernames.length }}
-                            </button>
+                      <div
+                        class="message-meta-collapse"
+                        [class.expanded]="isMessageMetaExpanded(message.id)"
+                        [attr.aria-hidden]="!isMessageMetaExpanded(message.id)"
+                      >
+                        <div class="message-meta">
+                          <time [attr.datetime]="message.sentAt">{{
+                            message.sentAt | date: 'shortTime'
+                          }}</time>
+                          @if (message.senderUsername === auth.currentUser()?.username) {
+                            <span class="message-status" [title]="messageStatusLabel(message)">
+                              {{ messageStatusLabel(message) }}
+                            </span>
                           }
                         </div>
+                      </div>
+                    </div>
+                    @if (message.reactions.length) {
+                      <div class="message-reactions" aria-label="Reakcje">
+                        @for (reaction of message.reactions; track reaction.emoji) {
+                          <button
+                            class="reaction-chip"
+                            type="button"
+                            [class.selected]="
+                              reaction.usernames.includes(auth.currentUser()?.username ?? '')
+                            "
+                            [attr.aria-pressed]="
+                              reaction.usernames.includes(auth.currentUser()?.username ?? '')
+                            "
+                            [attr.aria-label]="
+                              'Reakcja ' + reaction.emoji + ', ' + reaction.usernames.length
+                            "
+                            [disabled]="pendingReactionMessageIds().has(message.id)"
+                            (click)="toggleMessageReaction(message.id, reaction.emoji)"
+                          >
+                            {{ reaction.emoji }} {{ reaction.usernames.length }}
+                          </button>
+                        }
+                      </div>
+                    }
+                    <div class="message-actions">
+                      @if (!hasCurrentUserReacted(message)) {
+                        <button
+                          class="message-reaction-toggle"
+                          type="button"
+                          [attr.aria-expanded]="reactionPickerMessageId() === message.id"
+                          aria-controls="message-reaction-picker"
+                          aria-label="Dodaj reakcję"
+                          [disabled]="pendingReactionMessageIds().has(message.id)"
+                          (click)="toggleReactionPicker(message.id)"
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="9" cy="12" r="6" />
+                            <path
+                              d="M7 10v.01M11 10v.01M6.8 13a3.2 3.2 0 0 0 4.4 0M18 13v8M14.5 17.5h7"
+                            />
+                          </svg>
+                        </button>
                       }
-                      <button
-                        class="message-reaction-toggle"
-                        type="button"
-                        [attr.aria-expanded]="reactionPickerMessageId() === message.id"
-                        aria-controls="message-reaction-picker"
-                        aria-label="Dodaj reakcję"
-                        [disabled]="pendingReactionMessageIds().has(message.id)"
-                        (click)="toggleReactionPicker(message.id)"
-                      >
-                        😊
-                      </button>
+                      @if (reactionPickerMessageId() === message.id) {
+                        <div
+                          id="message-reaction-picker"
+                          class="message-reaction-picker"
+                          role="group"
+                          aria-label="Reaguj na wiadomość"
+                        >
+                          <div class="message-reaction-picker-header">
+                            <span>Wybierz reakcję</span>
+                            <button
+                              class="close-reaction-picker"
+                              type="button"
+                              aria-label="Zamknij wybór reakcji"
+                              (click)="reactionPickerMessageId.set(null)"
+                            >
+                              ×
+                            </button>
+                          </div>
+                          <div class="message-reaction-picker-options">
+                            @for (emoji of reactionEmojis; track emoji.value) {
+                              <button
+                                class="emoji-option"
+                                type="button"
+                                [attr.aria-label]="'Reaguj: ' + emoji.label"
+                                [title]="emoji.label"
+                                [disabled]="pendingReactionMessageIds().has(message.id)"
+                                (click)="toggleMessageReaction(message.id, emoji.value)"
+                              >
+                                {{ emoji.value }}
+                              </button>
+                            }
+                          </div>
+                        </div>
+                      }
                     </div>
                   </div>
                 </div>
@@ -1565,36 +1667,6 @@
                 </div>
               }
             </div>
-            @if (reactionPickerMessageId(); as reactionMessageId) {
-              <div
-                id="message-reaction-picker"
-                class="message-reaction-picker"
-                role="group"
-                aria-label="Reaguj na wiadomość"
-              >
-                <span>Wybierz reakcję</span>
-                @for (emoji of messageEmojis; track emoji.value) {
-                  <button
-                    class="emoji-option"
-                    type="button"
-                    [attr.aria-label]="'Reaguj: ' + emoji.label"
-                    [title]="emoji.label"
-                    [disabled]="pendingReactionMessageIds().has(reactionMessageId)"
-                    (click)="toggleMessageReaction(reactionMessageId, emoji.value)"
-                  >
-                    {{ emoji.value }}
-                  </button>
-                }
-                <button
-                  class="close-reaction-picker"
-                  type="button"
-                  aria-label="Zamknij wybór reakcji"
-                  (click)="reactionPickerMessageId.set(null)"
-                >
-                  ×
-                </button>
-              </div>
-            }
             @if (emojiPickerOpen()) {
               <div
                 id="message-emoji-picker"
@@ -1629,10 +1701,12 @@
               [formGroup]="messageForm"
               (ngSubmit)="sendMessage()"
               class="composer"
+              [class.composer-focused]="composerFocused()"
+              [class.composer-actions-expanded]="composerActionsExpanded()"
               [attr.aria-busy]="sendingImage() || recordingVoice() || sendingVoice()"
             >
               <button
-                class="emoji-toggle"
+                class="emoji-toggle desktop-emoji-toggle"
                 mat-button
                 type="button"
                 aria-label="Wybierz emoji"
@@ -1643,78 +1717,120 @@
               >
                 😊
               </button>
-              <input
-                #chatImageInput
-                class="visually-hidden"
-                type="file"
-                accept="image/png,image/jpeg"
-                aria-label="Wybierz zdjęcie do wysłania"
-                (change)="sendChatImage($event)"
-              />
               <button
-                class="emoji-toggle chat-image-toggle"
+                class="composer-actions-toggle"
                 mat-button
                 type="button"
-                aria-label="Wyślij zdjęcie"
-                title="Wyślij zdjęcie (JPG/PNG, maks. 20 MB przed kompresją)"
-                [disabled]="sendingImage() || recordingVoice() || sendingVoice()"
-                (click)="chatImageInput.click()"
+                [attr.aria-label]="
+                  composerActionsExpanded() ? 'Ukryj przyciski czatu' : 'Pokaż przyciski czatu'
+                "
+                aria-controls="message-composer-actions"
+                [attr.aria-expanded]="composerActionsExpanded()"
+                (pointerdown)="$event.preventDefault()"
+                (click)="toggleComposerActions()"
               >
-                📷
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    [attr.d]="
+                      composerActionsExpanded() ? 'M15 18l-6-6 6-6' : 'M9 18l6-6-6-6'
+                    "
+                  />
+                </svg>
               </button>
-              @if (recordingVoice()) {
-                <span class="voice-recording-time" role="status" aria-live="polite">
-                  {{ voiceRecordingDuration() }}
-                </span>
+              <div class="composer-actions" id="message-composer-actions">
+                <input
+                  #chatImageInput
+                  class="visually-hidden"
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  aria-label="Wybierz zdjęcie do wysłania"
+                  (change)="sendChatImage($event)"
+                />
                 <button
-                  class="emoji-toggle chat-voice-cancel"
+                  class="emoji-toggle chat-image-toggle"
                   mat-button
                   type="button"
-                  aria-label="Anuluj nagrywanie głosówki"
-                  title="Anuluj nagrywanie"
-                  (click)="cancelVoiceRecording()"
+                  aria-label="Wyślij zdjęcie"
+                  title="Wyślij zdjęcie (JPG/PNG, maks. 20 MB przed kompresją)"
+                  [disabled]="sendingImage() || recordingVoice() || sendingVoice()"
+                  (click)="chatImageInput.click()"
                 >
-                  ×
+                  📷
                 </button>
-                <button
-                  class="emoji-toggle chat-voice-toggle recording"
-                  mat-button
-                  type="button"
-                  aria-label="Zakończ nagrywanie i wyślij głosówkę"
-                  title="Zakończ nagrywanie i wyślij"
-                  (click)="stopVoiceRecording()"
-                >
-                  ■
-                </button>
-              } @else {
-                <button
-                  class="emoji-toggle chat-voice-toggle"
-                  mat-button
-                  type="button"
-                  [attr.aria-label]="sendingVoice() ? 'Wysyłanie głosówki' : 'Nagraj głosówkę'"
-                  [title]="sendingVoice() ? 'Wysyłanie głosówki' : 'Nagraj głosówkę (maks. 2 min)'"
-                  [disabled]="sendingImage() || sendingVoice()"
-                  (click)="startVoiceRecording()"
-                >
-                  {{ sendingVoice() ? '…' : '🎙️' }}
-                </button>
-              }
+                @if (recordingVoice()) {
+                  <span class="voice-recording-time" role="status" aria-live="polite">
+                    {{ voiceRecordingDuration() }}
+                  </span>
+                  <button
+                    class="emoji-toggle chat-voice-cancel"
+                    mat-button
+                    type="button"
+                    aria-label="Anuluj nagrywanie głosówki"
+                    title="Anuluj nagrywanie"
+                    (click)="cancelVoiceRecording()"
+                  >
+                    ×
+                  </button>
+                  <button
+                    class="emoji-toggle chat-voice-toggle recording"
+                    mat-button
+                    type="button"
+                    aria-label="Zakończ nagrywanie i wyślij głosówkę"
+                    title="Zakończ nagrywanie i wyślij"
+                    (click)="stopVoiceRecording()"
+                  >
+                    ■
+                  </button>
+                } @else {
+                  <button
+                    class="emoji-toggle chat-voice-toggle"
+                    mat-button
+                    type="button"
+                    [attr.aria-label]="sendingVoice() ? 'Wysyłanie głosówki' : 'Nagraj głosówkę'"
+                    [title]="
+                      sendingVoice() ? 'Wysyłanie głosówki' : 'Nagraj głosówkę (maks. 2 min)'
+                    "
+                    [disabled]="sendingImage() || sendingVoice()"
+                    (click)="startVoiceRecording()"
+                  >
+                    {{ sendingVoice() ? '…' : '🎙️' }}
+                  </button>
+                }
+              </div>
               <mat-form-field appearance="outline">
-                <mat-label>Napisz wiadomość</mat-label>
                 <input
                   #messageInput
                   matInput
                   formControlName="content"
+                  aria-label="Napisz wiadomość"
+                  placeholder="Wiadomość"
                   maxlength="2000"
                   autocomplete="off"
                   [disabled]="recordingVoice() || sendingVoice()"
                   (input)="onMessageInput()"
+                  (focus)="onMessageInputFocus()"
+                  (blur)="onMessageInputBlur($event)"
                 />
+                <button
+                  class="emoji-toggle mobile-emoji-toggle"
+                  mat-button
+                  matSuffix
+                  type="button"
+                  aria-label="Wybierz emoji"
+                  aria-controls="message-emoji-picker"
+                  [attr.aria-expanded]="emojiPickerOpen()"
+                  [disabled]="recordingVoice() || sendingVoice()"
+                  (click)="toggleEmojiPicker()"
+                >
+                  😊
+                </button>
               </mat-form-field>
               <button
+                class="chat-send-button"
                 mat-flat-button
                 color="primary"
                 type="submit"
+                aria-label="Wyślij wiadomość"
                 [disabled]="
                   messageForm.invalid ||
                   realtime.connectionState() !== 'connected' ||
@@ -1722,7 +1838,10 @@
                   sendingVoice()
                 "
               >
-                Wyślij
+                <span class="chat-send-label">Wyślij</span>
+                <svg class="chat-send-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 12h13M12 5l7 7-7 7" />
+                </svg>
               </button>
             </form>
           } @else {

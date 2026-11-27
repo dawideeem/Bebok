@@ -629,6 +629,14 @@ class SocialAppIntegrationTest {
                 .andReturn();
         assertEquals("❤️", read(history).get("messages").get(0).get("reactions").get(0).get("emoji").asText());
 
+        var surprisedReaction = objectMapper.createObjectNode().put("emoji", "😮").toString();
+        var bobSurprisedReaction = mockMutation(
+                HttpMethod.POST, reactionUrl, bob, surprisedReaction)
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(read(bobSurprisedReaction).get("reactions")
+                .findValuesAsText("emoji").contains("😮"));
+
         var unsupportedReaction = objectMapper.createObjectNode().put("emoji", "🔥").toString();
         mockMutation(HttpMethod.POST, reactionUrl, alice, unsupportedReaction)
                 .andExpect(status().isBadRequest());
@@ -793,6 +801,58 @@ class SocialAppIntegrationTest {
         assertTrue(!oldest.get("hasMore").asBoolean());
         assertEquals("Message 1", oldest.get("messages").get(0).get("content").asText());
         assertEquals("Message 5", oldest.get("messages").get(4).get("content").asText());
+    }
+
+    @Test
+    void searchesFeedAndLoadsPostsInCursorPagesOfEight() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var username = "feed_alice_" + suffix;
+        var alice = register(username);
+        for (var index = 0; index < 10; index++) {
+            var content = index == 3 ? "Needle in the feed" : "Feed post " + index;
+            mockMultipartMutation(
+                    HttpMethod.POST,
+                    "/api/posts",
+                    alice,
+                    Map.of("content", content),
+                    new MockMultipartFile[0]).andExpect(status().isOk());
+        }
+
+        var firstPageResult = mockMvc.perform(get("/api/posts/feed").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var firstPage = read(firstPageResult);
+        assertEquals(8, firstPage.get("posts").size());
+        assertTrue(firstPage.get("hasMore").asBoolean());
+
+        var oldestPost = firstPage.get("posts").get(7);
+        var nextPageResult = mockMvc.perform(get("/api/posts/feed")
+                        .param("beforeCreatedAt", oldestPost.get("createdAt").asText())
+                        .param("beforeId", oldestPost.get("id").asText())
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var nextPage = read(nextPageResult);
+        assertEquals(2, nextPage.get("posts").size());
+        assertTrue(!nextPage.get("hasMore").asBoolean());
+
+        var searchResult = mockMvc.perform(get("/api/posts/feed")
+                        .param("search", "needle")
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var searchPage = read(searchResult);
+        assertEquals(1, searchPage.get("posts").size());
+        assertEquals("Needle in the feed", searchPage.get("posts").get(0).get("content").asText());
+
+        var authorSearchResult = mockMvc.perform(get("/api/posts/feed")
+                        .param("search", username)
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var authorSearch = read(authorSearchResult);
+        assertEquals(8, authorSearch.get("posts").size());
+        assertTrue(authorSearch.get("hasMore").asBoolean());
     }
 
     @Test

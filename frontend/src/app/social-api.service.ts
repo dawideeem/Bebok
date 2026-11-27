@@ -12,6 +12,7 @@ import {
   MessageReaction,
   PostComment,
   PostCommentPage,
+  PostFeedPage,
   PostLiker,
   PresenceStatus,
   Profile,
@@ -28,6 +29,19 @@ export class SocialApiService {
 
   getPosts(): Observable<SocialPost[]> {
     return this.http.get<SocialPost[]>('/api/posts');
+  }
+
+  getPostFeedPage(
+    search = '',
+    beforeCreatedAt?: string,
+    beforeId?: number,
+  ): Observable<PostFeedPage> {
+    const params: Record<string, string | number> = { search };
+    if (beforeCreatedAt !== undefined && beforeId !== undefined) {
+      params['beforeCreatedAt'] = beforeCreatedAt;
+      params['beforeId'] = beforeId;
+    }
+    return this.http.get<PostFeedPage>('/api/posts/feed', { params });
   }
 
   getPostsForUser(userId: number): Observable<SocialPost[]> {

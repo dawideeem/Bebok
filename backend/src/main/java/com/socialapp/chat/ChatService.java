@@ -28,7 +28,7 @@ public class ChatService {
     private static final int HISTORY_PAGE_SIZE = 20;
     private static final Set<String> SUPPORTED_REACTIONS = Set.of(
             "😀", "😃", "😄", "😂", "🥰", "😍", "😉", "🤔", "😢",
-            "😡", "👍", "👎", "🙌", "🙏", "❤️", "🎉", "🚀");
+            "😡", "😮", "👍", "👎", "🙌", "🙏", "❤️", "🎉", "🚀");
 
     private final ConversationRepository conversations;
     private final ChatMessageRepository messages;

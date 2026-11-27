@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 
 @RestController
@@ -37,6 +38,15 @@ public class PostController {
     @GetMapping
     public List<PostView> feed(@AuthenticationPrincipal UserAccount currentUser) {
         return posts.feed(currentUser);
+    }
+
+    @GetMapping("/feed")
+    public PostFeedPage feedPage(
+            @AuthenticationPrincipal UserAccount currentUser,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(required = false) Instant beforeCreatedAt,
+            @RequestParam(required = false) Long beforeId) {
+        return posts.feedPage(currentUser, search, beforeCreatedAt, beforeId);
     }
 
     @GetMapping("/users/{userId}")
