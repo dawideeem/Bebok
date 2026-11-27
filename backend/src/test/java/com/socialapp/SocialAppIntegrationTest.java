@@ -27,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -746,6 +747,33 @@ class SocialAppIntegrationTest {
         } finally {
             Files.deleteIfExists(chatAudioStorage.resolve(audioPath));
         }
+    }
+
+    @Test
+    void listsConversationsByLatestMessageActivity() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var alice = register("activity_alice_" + suffix);
+        register("activity_bob_" + suffix);
+        register("activity_carol_" + suffix);
+
+        var aliceAccount = users.findByUsernameIgnoreCase("activity_alice_" + suffix).orElseThrow();
+        var bobAccount = users.findByUsernameIgnoreCase("activity_bob_" + suffix).orElseThrow();
+        var carolAccount = users.findByUsernameIgnoreCase("activity_carol_" + suffix).orElseThrow();
+        var earlierConversation = conversations.save(new Conversation(aliceAccount, bobAccount));
+        var laterConversation = conversations.save(new Conversation(aliceAccount, carolAccount));
+        var olderMessage = new ChatMessage(laterConversation, carolAccount, "Older activity");
+        ReflectionTestUtils.setField(olderMessage, "sentAt", Instant.parse("2026-01-01T00:00:00Z"));
+        chatMessages.save(olderMessage);
+        var latestMessage = new ChatMessage(earlierConversation, bobAccount, "Latest activity");
+        ReflectionTestUtils.setField(latestMessage, "sentAt", Instant.parse("2026-01-02T00:00:00Z"));
+        chatMessages.save(latestMessage);
+
+        var response = mockMvc.perform(get("/api/chats").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        assertEquals(earlierConversation.getId(), read(response).get(0).get("id").asLong());
+        assertEquals("Latest activity", read(response).get(0).get("lastMessage").asText());
     }
 
     @Test

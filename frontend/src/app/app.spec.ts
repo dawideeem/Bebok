@@ -1420,6 +1420,7 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.componentInstance.setActivePanel('chat');
     fixture.componentInstance.selectedConversation.set(conversation);
+    fixture.componentInstance.conversations.set([conversation]);
     fixture.componentInstance.messageForm.controls.content.setValue('Wspomnienia');
     fixture.detectChanges();
 
@@ -1437,6 +1438,7 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.message-image')?.getAttribute('src')).toBe(
       photoMessage.imageUrl,
     );
+    expect(fixture.componentInstance.conversations()[0].lastMessage).toBe('Wspomnienia');
     expect(fixture.componentInstance.messageForm.controls.content.value).toBe('');
   });
 
@@ -1513,6 +1515,7 @@ describe('App', () => {
       await fixture.whenStable();
       fixture.componentInstance.setActivePanel('chat');
       fixture.componentInstance.selectedConversation.set(conversation);
+      fixture.componentInstance.conversations.set([conversation]);
       fixture.detectChanges();
 
       await fixture.componentInstance.startVoiceRecording();
@@ -1523,6 +1526,7 @@ describe('App', () => {
       expect(sendAudio.mock.calls[0][0]).toBe(conversation.id);
       expect(sendAudio.mock.calls[0][1].type).toBe('audio/webm');
       expect(trackStop).toHaveBeenCalledOnce();
+      expect(fixture.componentInstance.conversations()[0].lastMessage).toBe('🎤 Głosówka');
       fixture.detectChanges();
       const player = fixture.nativeElement.querySelector('.message-audio') as HTMLAudioElement;
       expect(player.getAttribute('src')).toBe(voiceMessage.audioUrl);
@@ -1656,6 +1660,235 @@ describe('App', () => {
     scrollHeight = 1100;
     fixture.componentInstance.onMessageContentLoaded();
     expect(scrollTop).toBe(100);
+  });
+
+  it('updates and reorders conversations when a realtime message arrives', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const firstConversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: 'Stara wiadomość',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const secondConversation: Conversation = {
+      id: 20,
+      friend: { ...profile, id: 3, username: 'celia', displayName: 'Celia' },
+      lastMessage: 'Nowsza wiadomość',
+      updatedAt: '2026-01-02T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getConversations').mockReturnValue(
+      of([firstConversation, secondConversation]),
+    );
+
+    const realtime = TestBed.inject(ChatRealtimeService);
+    let receiveMessage: ((message: ChatMessage) => void) | undefined;
+    vi.spyOn(realtime, 'connect').mockImplementation(
+      (_onError, _onNotification, _onConnected, onMessage) => {
+        receiveMessage = onMessage;
+      },
+    );
+
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.setActivePanel('chat');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.conversations().map((conversation) => conversation.id)).toEqual([
+      secondConversation.id,
+      firstConversation.id,
+    ]);
+
+    receiveMessage?.({
+      id: 1,
+      conversationId: firstConversation.id,
+      senderUsername: 'bea',
+      content: 'Właśnie odebrana wiadomość',
+      sentAt: '2026-01-03T00:00:00Z',
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      audioUrl: null,
+      readBy: [],
+    });
+    fixture.detectChanges();
+
+    expect(
+      fixture.componentInstance.conversations().map((conversation) => conversation.id),
+    ).toEqual([firstConversation.id, secondConversation.id]);
+    expect(fixture.componentInstance.conversations()[0].lastMessage).toBe(
+      'Właśnie odebrana wiadomość',
+    );
+    expect(
+      (fixture.nativeElement.querySelector('.conversation-item') as HTMLElement).textContent,
+    ).toContain('Właśnie odebrana wiadomość');
+  });
+
+  it('scrolls to the latest message each time a conversation is reopened', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: 'Wiadomość 20',
+      updatedAt: '2026-01-01T00:00:20Z',
+    };
+    const messages: ChatMessage[] = Array.from({ length: 20 }, (_, index) => ({
+      id: index + 1,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: `Wiadomość ${index + 1}`,
+      sentAt: `2026-01-01T00:00:${String(index + 1).padStart(2, '0')}Z`,
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      audioUrl: null,
+      readBy: [],
+    }));
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getMessages').mockReturnValue(of({ messages, hasMore: false }));
+
+    const fixture = TestBed.createComponent(App);
+    const component = fixture.componentInstance;
+    component.setActivePanel('chat');
+    component.conversations.set([conversation]);
+    component.selectConversation(conversation);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const messageList = fixture.nativeElement.querySelector('.message-list') as HTMLElement;
+    let scrollTop = 0;
+    Object.defineProperty(messageList, 'scrollHeight', {
+      configurable: true,
+      get: () => 1200,
+    });
+    Object.defineProperty(messageList, 'clientHeight', {
+      configurable: true,
+      get: () => 300,
+    });
+    Object.defineProperty(messageList, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+
+    scrollTop = 0;
+    messageList.dispatchEvent(new Event('scroll'));
+    component.selectConversation(conversation);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(scrollTop).toBe(1200);
+  });
+
+  it('scrolls to the latest message when the chat panel becomes visible', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: 'Wiadomość 20',
+      updatedAt: '2026-01-01T00:00:20Z',
+    };
+    const messages: ChatMessage[] = Array.from({ length: 20 }, (_, index) => ({
+      id: index + 1,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: `Wiadomość ${index + 1}`,
+      sentAt: `2026-01-01T00:00:${String(index + 1).padStart(2, '0')}Z`,
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      audioUrl: null,
+      readBy: [],
+    }));
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getMessages').mockReturnValue(of({ messages, hasMore: false }));
+    const originalScrollHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'scrollHeight',
+    );
+    const originalClientHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      'clientHeight',
+    );
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
+      configurable: true,
+      get: () => 1200,
+    });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      get: () => 300,
+    });
+
+    try {
+      const fixture = TestBed.createComponent(App);
+      const component = fixture.componentInstance;
+      await fixture.whenStable();
+      component.conversations.set([conversation]);
+      component.selectConversation(conversation);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(fixture.nativeElement.querySelector('.message-list')).toBeNull();
+
+      component.setActivePanel('chat');
+      fixture.detectChanges();
+      const messageList = fixture.nativeElement.querySelector('.message-list') as HTMLElement;
+
+      expect(messageList.scrollTop).toBeGreaterThanOrEqual(900);
+    } finally {
+      if (originalScrollHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'scrollHeight', originalScrollHeight);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'scrollHeight');
+      }
+      if (originalClientHeight) {
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalClientHeight);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
+      }
+    }
   });
 
   it('loads the previous message page at the top and preserves the scroll position', async () => {

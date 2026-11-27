@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -105,6 +106,9 @@ public class ChatService {
     public List<ConversationView> listConversations(UserAccount currentUser) {
         return conversations.findForUser(currentUser).stream()
                 .map(conversation -> toView(conversation, currentUser))
+                .sorted(Comparator.comparing(ConversationView::updatedAt)
+                        .thenComparing(ConversationView::id)
+                        .reversed())
                 .toList();
     }
 

@@ -358,8 +358,13 @@ export class App {
   readonly friendTyping = computed(() => this.typingParticipants().length > 0);
   private readonly messageScrollKey = computed(() => {
     const messages = this.visibleMessages();
-    return `${messages.length}:${messages.at(-1)?.id ?? ''}`;
+    return `${this.activePanel()}:${this.mobileConversationListOpen()}:${
+      this.conversationSelectionVersion()
+    }:${this.selectedConversation()?.id ?? ''}:${messages.length}:${
+      messages.at(-1)?.id ?? ''
+    }`;
   });
+  private readonly conversationSelectionVersion = signal(0);
   private lastMessageScrollKey = '';
   private preserveMessageScroll = false;
   private messageHistoryRequestId = 0;
@@ -656,6 +661,7 @@ export class App {
   }
 
   private handleRealtimeMessage(message: ChatMessage): void {
+    this.updateConversationPreview(message);
     const conversation = this.selectedConversation();
     const username = this.auth.currentUser()?.username.toLowerCase();
     const alreadyRead = conversation?.group
@@ -669,6 +675,39 @@ export class App {
     ) {
       this.markMessagesDisplayed(conversation.id);
     }
+  }
+
+  private updateConversationPreview(message: ChatMessage): void {
+    const updatedAt = Date.parse(message.sentAt);
+    const lastMessage =
+      message.content || (message.imageUrl ? '📷 Zdjęcie' : message.audioUrl ? '🎤 Głosówka' : '');
+
+    this.conversations.update((conversations) => {
+      const current = conversations.find(
+        (conversation) => conversation.id === message.conversationId,
+      );
+      if (!current || Date.parse(current.updatedAt) > updatedAt) {
+        return conversations;
+      }
+
+      const updated = { ...current, lastMessage, updatedAt: message.sentAt };
+      return this.sortConversationsByActivity([
+        updated,
+        ...conversations.filter((conversation) => conversation.id !== message.conversationId),
+      ]);
+    });
+
+    this.selectedConversation.update((conversation) =>
+      conversation?.id === message.conversationId && Date.parse(conversation.updatedAt) <= updatedAt
+        ? { ...conversation, lastMessage, updatedAt: message.sentAt }
+        : conversation,
+    );
+  }
+
+  private sortConversationsByActivity(conversations: Conversation[]): Conversation[] {
+    return [...conversations].sort(
+      (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
+    );
   }
 
   messageStatusLabel(message: ChatMessage): string {
@@ -1539,7 +1578,10 @@ export class App {
     this.api.openConversation(friend.username).subscribe({
       next: (conversation) => {
         this.conversations.update((items) =>
-          items.some((item) => item.id === conversation.id) ? items : [conversation, ...items],
+          this.sortConversationsByActivity([
+            conversation,
+            ...items.filter((item) => item.id !== conversation.id),
+          ]),
         );
         this.activePanel.set('chat');
         this.selectConversation(conversation);
@@ -1594,10 +1636,12 @@ export class App {
       )
       .subscribe({
         next: (conversation) => {
-          this.conversations.update((conversations) => [
-            conversation,
-            ...conversations.filter((item) => item.id !== conversation.id),
-          ]);
+          this.conversations.update((conversations) =>
+            this.sortConversationsByActivity([
+              conversation,
+              ...conversations.filter((item) => item.id !== conversation.id),
+            ]),
+          );
           this.closeGroupCreation();
           this.selectConversation(conversation);
         },
@@ -1643,6 +1687,7 @@ export class App {
   selectConversation(conversation: Conversation): void {
     this.stopTyping();
     this.mobileConversationListOpen.set(false);
+    this.conversationSelectionVersion.update((version) => version + 1);
     this.selectedConversation.set(conversation);
     this.messageMetaOverrides.set(new Map());
     this.shouldStickToMessageBottom = true;
@@ -1715,6 +1760,7 @@ export class App {
       .pipe(switchMap((compressed) => this.api.sendChatImage(conversation.id, compressed, content)))
       .subscribe({
         next: (message) => {
+          this.updateConversationPreview(message);
           this.realtime.messages.update((messages) =>
             messages.some((item) => item.id === message.id) ? messages : [...messages, message],
           );
@@ -1881,6 +1927,7 @@ export class App {
     this.sendingVoice.set(true);
     this.api.sendChatAudio(conversationId, file).subscribe({
       next: (message) => {
+        this.updateConversationPreview(message);
         this.realtime.messages.update((messages) =>
           messages.some((item) => item.id === message.id) ? messages : [...messages, message],
         );
@@ -2134,7 +2181,7 @@ export class App {
       } else {
         this.api.getConversations().subscribe({
           next: (conversations) => {
-            this.conversations.set(conversations);
+            this.conversations.set(this.sortConversationsByActivity(conversations));
             const latest = conversations.find((item) => item.id === notification.conversationId);
             if (latest) {
               this.activePanel.set('chat');
@@ -2316,6 +2363,7 @@ export class App {
       conversations: this.api.getConversations(),
     }).subscribe({
       next: ({ profile, posts, friends, requests, suggestions, conversations }) => {
+        const sortedConversations = this.sortConversationsByActivity(conversations);
         this.auth.currentUser.set(profile);
         this.restoreThemePreference(profile.id);
         if (feedRequestId === this.feedRequestId) {
@@ -2326,7 +2374,7 @@ export class App {
         this.friends.set(friends);
         this.requests.set(requests);
         this.suggestions.set(suggestions);
-        this.conversations.set(conversations);
+        this.conversations.set(sortedConversations);
         this.profileForm.patchValue({ displayName: profile.displayName, bio: profile.bio });
         this.statusForm.patchValue({
           availability:
@@ -2341,7 +2389,7 @@ export class App {
         const urlParameters = new URLSearchParams(window.location.search);
         const requestedConversationId = urlParameters.get('conversationId');
         const requestedProfileUsername = urlParameters.get('profileUsername');
-        const requestedConversation = conversations.find(
+        const requestedConversation = sortedConversations.find(
           (conversation) => conversation.id === Number(requestedConversationId),
         );
         if (requestedConversationId !== null || requestedProfileUsername !== null) {
@@ -2362,8 +2410,8 @@ export class App {
             next: (profile) => this.openUserProfile(profile),
             error: (error: unknown) => this.fail(error),
           });
-        } else if (!this.selectedConversation() && conversations.length) {
-          this.selectConversation(conversations[0]);
+        } else if (!this.selectedConversation() && sortedConversations.length) {
+          this.selectConversation(sortedConversations[0]);
         }
       },
       error: (error: unknown) => {

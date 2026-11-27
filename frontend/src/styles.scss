@@ -1388,7 +1388,7 @@ button.post-author {
   min-height: 0;
   flex: 1;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: 0.35rem;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
@@ -1925,7 +1925,7 @@ button.post-author {
   .composer {
     align-items: center;
     gap: 0.35rem;
-    padding: 0.55rem 0.5rem calc(0.55rem + env(safe-area-inset-bottom));
+    padding: 0.55rem 0.5rem calc(0.55rem + env(safe-area-inset-bottom) + 4px);
   }
   .composer-actions {
     gap: 0.35rem;

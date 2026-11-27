@@ -19,7 +19,6 @@ public interface ConversationRepository extends JpaRepository<Conversation, Long
     @Query("""
             select c from Conversation c
             where c.firstUser = :user or c.secondUser = :user or :user member of c.participants
-            order by c.createdAt desc
             """)
     List<Conversation> findForUser(@Param("user") UserAccount user);
 }
