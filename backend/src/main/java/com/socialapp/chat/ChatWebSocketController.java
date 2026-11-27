@@ -1,0 +1,53 @@
+package com.socialapp.chat;
+
+import com.socialapp.user.UserAccount;
+import com.socialapp.user.UserService;
+import jakarta.validation.Valid;
+import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
+import org.springframework.messaging.handler.annotation.MessageMapping;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.stereotype.Controller;
+import org.springframework.validation.annotation.Validated;
+
+import java.util.Map;
+
+@Validated
+@Controller
+public class ChatWebSocketController {
+    private final ChatService chats;
+    private final UserService users;
+    private final SimpMessagingTemplate messaging;
+
+    public ChatWebSocketController(ChatService chats, UserService users, SimpMessagingTemplate messaging) {
+        this.chats = chats;
+        this.users = users;
+        this.messaging = messaging;
+    }
+
+    @MessageMapping("/chat.send")
+    public void send(@Valid SendMessageRequest request, Authentication authentication) {
+        UserAccount sender = users.requireByUsername(authentication.getName());
+        var message = chats.send(request, sender);
+        for (var username : chats.participantUsernames(request.conversationId(), sender)) {
+            messaging.convertAndSendToUser(username, "/queue/messages", message);
+        }
+    }
+
+    @MessageMapping("/chat.typing")
+    public void typing(@Valid TypingStatusRequest request, Authentication authentication) {
+        UserAccount sender = users.requireByUsername(authentication.getName());
+        var status = new TypingStatusView(request.conversationId(), sender.getUsername(), request.typing());
+        chats.participantUsernames(request.conversationId(), sender).stream()
+                .filter(username -> !username.equalsIgnoreCase(sender.getUsername()))
+                .forEach(username -> messaging.convertAndSendToUser(username, "/queue/typing", status));
+    }
+
+    @MessageExceptionHandler
+    public void handleMessageError(Exception exception, Authentication authentication) {
+        if (authentication != null) {
+            messaging.convertAndSendToUser(authentication.getName(), "/queue/errors",
+                    Map.of("message", exception.getMessage() == null ? "Nie udało się wysłać wiadomości" : exception.getMessage()));
+        }
+    }
+}

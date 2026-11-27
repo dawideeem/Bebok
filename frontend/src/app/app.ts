@@ -1,0 +1,2063 @@
+import { DatePipe, DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  Component,
+  ElementRef,
+  afterNextRender,
+  afterRenderEffect,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import {
+  AbstractControl,
+  FormBuilder,
+  ReactiveFormsModule,
+  ValidationErrors,
+  ValidatorFn,
+  Validators,
+} from '@angular/forms';
+import { MatButtonModule } from '@angular/material/button';
+import { MatCardModule } from '@angular/material/card';
+import { MatExpansionModule } from '@angular/material/expansion';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatToolbarModule } from '@angular/material/toolbar';
+import { TimeoutError, forkJoin, from, switchMap, timeout } from 'rxjs';
+import { AuthService } from './auth.service';
+import { ChatRealtimeService } from './chat-realtime.service';
+import { ImageCompressionService, MAX_IMAGE_SOURCE_BYTES } from './image-compression.service';
+import { PushNotificationService } from './push-notification.service';
+import { SocialApiService } from './social-api.service';
+import { ProfileAvatar } from './profile-avatar';
+import {
+  AdminUser,
+  AccountSettings,
+  AppNotification,
+  ChatMessage,
+  Conversation,
+  FriendRequest,
+  PostComment,
+  PostLiker,
+  PresenceStatus,
+  PresenceUpdate,
+  Profile,
+  SocialPost,
+} from './social.models';
+
+type Panel = 'home' | 'chat' | 'people' | 'profile' | 'settings' | 'admin';
+type AdminTab = 'users' | 'posts';
+type ThemePreference = 'light' | 'dark';
+const LAST_THEME_STORAGE_KEY = 'bebok.theme.last';
+
+const matchingPasswords: ValidatorFn = (control: AbstractControl): ValidationErrors | null => {
+  const newPassword = control.get('newPassword')?.value;
+  const confirmation = control.get('confirmation')?.value;
+  return !confirmation || newPassword === confirmation ? null : { passwordMismatch: true };
+};
+const PUSH_DETACH_BEFORE_LOGOUT_TIMEOUT_MS = 2000;
+
+const POST_SAVE_TIMEOUT_MS = 30_000;
+
+@Component({
+  imports: [
+    DatePipe,
+    NgTemplateOutlet,
+    ReactiveFormsModule,
+    MatButtonModule,
+    MatCardModule,
+    MatExpansionModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatToolbarModule,
+    ProfileAvatar,
+  ],
+  host: {
+    '[class.chat-active]': "activePanel() === 'chat' && !!auth.currentUser()",
+  },
+  selector: 'app-root',
+  styleUrl: './app.scss',
+  templateUrl: './app.html',
+})
+export class App {
+  readonly auth = inject(AuthService);
+  readonly realtime = inject(ChatRealtimeService);
+  readonly pushNotifications = inject(PushNotificationService);
+  private readonly imageCompression = inject(ImageCompressionService);
+  private readonly document = inject(DOCUMENT);
+  private readonly api = inject(SocialApiService);
+  private readonly formBuilder = inject(FormBuilder);
+
+  readonly activePanel = signal<Panel>('home');
+  readonly theme = signal<ThemePreference>('light');
+  readonly authReady = signal(false);
+  readonly sessionError = signal('');
+  readonly registerMode = signal(false);
+  readonly busy = signal(false);
+  readonly errorMessage = signal('');
+  readonly successMessage = signal('');
+  readonly notificationsOpen = signal(false);
+  readonly mobileMenuOpen = signal(false);
+  readonly groupCreationOpen = signal(false);
+  readonly selectedGroupMemberIds = signal<Set<number>>(new Set());
+  readonly emojiPickerOpen = signal(false);
+  readonly reactionPickerMessageId = signal<number | null>(null);
+  readonly pendingReactionMessageIds = signal<Set<number>>(new Set());
+  readonly sendingImage = signal(false);
+  readonly loadingOlderMessages = signal(false);
+  readonly hasOlderMessages = signal(false);
+  readonly realtimeError = signal('');
+  readonly notifications = signal<AppNotification[]>([]);
+  readonly clearingNotifications = signal(false);
+  readonly accountSettingsLoading = signal(false);
+  readonly adminUsers = signal<AdminUser[]>([]);
+  readonly adminPosts = signal<SocialPost[]>([]);
+  readonly adminLoading = signal(false);
+  readonly adminMutationPending = signal(false);
+  readonly adminTab = signal<AdminTab>('users');
+  readonly notificationSoundEnabled = signal(true);
+  readonly friends = signal<Profile[]>([]);
+  readonly sortedFriends = computed(() =>
+    [...this.friends()].sort(
+      (first, second) => this.friendSortPriority(first) - this.friendSortPriority(second),
+    ),
+  );
+  readonly unreadNotifications = computed(
+    () => this.notifications().filter((notification) => !notification.read).length,
+  );
+  readonly requests = signal<FriendRequest[]>([]);
+  readonly searchResults = signal<Profile[]>([]);
+  readonly suggestions = signal<Profile[]>([]);
+  readonly conversations = signal<Conversation[]>([]);
+  readonly selectedConversation = signal<Conversation | null>(null);
+  readonly viewedProfile = signal<Profile | null>(null);
+  readonly feedPosts = signal<SocialPost[]>([]);
+  readonly profilePosts = signal<SocialPost[]>([]);
+  readonly postComments = signal<Record<number, PostComment[]>>({});
+  readonly postLikers = signal<Record<number, PostLiker[]>>({});
+  readonly activePostLikerTooltipId = signal<number | null>(null);
+  readonly expandedPostIds = signal<Set<number>>(new Set());
+  readonly postCommentsHasMore = signal<Record<number, boolean>>({});
+  readonly postCommentsLoading = signal<Set<number>>(new Set());
+  readonly commentDrafts = signal<Record<number, string>>({});
+  readonly postingCommentIds = signal<Set<number>>(new Set());
+  readonly pendingPostLikeIds = signal<Set<number>>(new Set());
+  readonly pendingPostCommentLikeIds = signal<Set<number>>(new Set());
+  readonly postLikersLoading = signal<Set<number>>(new Set());
+  readonly profileEditorOpen = signal(false);
+  readonly statusEditorOpen = signal(false);
+  readonly savingPost = signal(false);
+  readonly editingPostId = signal<number | null>(null);
+  readonly selectedPostImage = signal<File | null>(null);
+  readonly removeExistingPostImage = signal(false);
+  readonly editingPost = computed(
+    () =>
+      this.feedPosts().find((post) => post.id === this.editingPostId()) ??
+      this.profilePosts().find((post) => post.id === this.editingPostId()) ??
+      null,
+  );
+  private profilePostsRequestId = 0;
+  private accountSettingsLoaded = false;
+  private realtimeHasConnected = false;
+  readonly groupName = this.formBuilder.nonNullable.control('', [Validators.maxLength(60)]);
+  private readonly messageList = viewChild<ElementRef<HTMLDivElement>>('messageList');
+  private readonly messageInput = viewChild<ElementRef<HTMLInputElement>>('messageInput');
+  private typingTimer?: ReturnType<typeof setTimeout>;
+  private typingConversationId?: number;
+  private previousMessageScrollHeight = 0;
+  private shouldStickToMessageBottom = true;
+  readonly messageEmojis = [
+    { value: '😀', label: 'Uśmiech' },
+    { value: '😃', label: 'Radość' },
+    { value: '😄', label: 'Szeroki uśmiech' },
+    { value: '😂', label: 'Śmiech' },
+    { value: '🥰', label: 'Zachwyt' },
+    { value: '😍', label: 'Zakochanie' },
+    { value: '😉', label: 'Mrugnięcie' },
+    { value: '🤔', label: 'Myślenie' },
+    { value: '😢', label: 'Smutek' },
+    { value: '😡', label: 'Złość' },
+    { value: '👍', label: 'Kciuk w górę' },
+    { value: '👎', label: 'Kciuk w dół' },
+    { value: '🙌', label: 'Dłonie w górze' },
+    { value: '🙏', label: 'Podziękowanie' },
+    { value: '❤️', label: 'Serce' },
+    { value: '🎉', label: 'Świętowanie' },
+    { value: '🚀', label: 'Rakieta' },
+  ];
+  readonly visibleMessages = computed(() => {
+    const conversationId = this.selectedConversation()?.id;
+    return conversationId === undefined
+      ? []
+      : this.realtime.messages().filter((message) => message.conversationId === conversationId);
+  });
+  readonly postForm = this.formBuilder.nonNullable.group({
+    content: ['', [Validators.maxLength(2000)]],
+  });
+  readonly postContent = this.postForm.controls.content;
+  readonly typingParticipants = computed(() => {
+    const conversation = this.selectedConversation();
+    if (!conversation) {
+      return [];
+    }
+
+    const participants =
+      conversation.participants ?? (conversation.friend ? [conversation.friend] : []);
+    const peerUsernames = new Set(
+      participants
+        .filter((participant) => participant.username !== this.auth.currentUser()?.username)
+        .map((participant) => participant.username.toLowerCase()),
+    );
+    return this.realtime
+      .typingStatuses()
+      .filter(
+        (status) =>
+          status.conversationId === conversation.id &&
+          status.typing &&
+          peerUsernames.has(status.username.toLowerCase()),
+      );
+  });
+  readonly friendTyping = computed(() => this.typingParticipants().length > 0);
+  private readonly messageScrollKey = computed(() => {
+    const messages = this.visibleMessages();
+    return `${messages.length}:${messages.at(-1)?.id ?? ''}`;
+  });
+  private lastMessageScrollKey = '';
+  private preserveMessageScroll = false;
+  private messageHistoryRequestId = 0;
+
+  readonly authForm = this.formBuilder.nonNullable.group({
+    displayName: [''],
+    username: ['', [Validators.required, Validators.pattern(/^[a-zA-Z0-9_]{3,30}$/)]],
+    email: [''],
+    password: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(72)]],
+  });
+  readonly profileForm = this.formBuilder.nonNullable.group({
+    displayName: ['', [Validators.required, Validators.maxLength(60)]],
+    bio: ['', [Validators.maxLength(500)]],
+  });
+  readonly statusForm = this.formBuilder.nonNullable.group({
+    availability: ['AVAILABLE' as PresenceStatus, [Validators.required]],
+    customStatus: ['', [Validators.maxLength(30)]],
+  });
+  readonly availabilityOptions: { value: PresenceStatus; label: string }[] = [
+    { value: 'AVAILABLE', label: 'Dostępny' },
+    { value: 'AFK', label: 'Zaraz wracam (AFK)' },
+    { value: 'BUSY', label: 'Zajęty' },
+    { value: 'INVISIBLE', label: 'Niewidoczny' },
+  ];
+  readonly searchForm = this.formBuilder.nonNullable.group({
+    query: [''],
+  });
+  readonly accountForm = this.formBuilder.nonNullable.group({
+    username: ['', [Validators.required, Validators.pattern(/^[a-zA-Z0-9_]{3,30}$/)]],
+    email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
+    currentPassword: ['', [Validators.required, Validators.maxLength(72)]],
+  });
+  readonly passwordForm = this.formBuilder.nonNullable.group(
+    {
+      currentPassword: ['', [Validators.required, Validators.maxLength(72)]],
+      newPassword: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(72)]],
+      confirmation: ['', [Validators.required, Validators.maxLength(72)]],
+    },
+    { validators: matchingPasswords },
+  );
+  readonly messageForm = this.formBuilder.nonNullable.group({
+    content: ['', [Validators.required, Validators.maxLength(2000)]],
+  });
+
+  constructor() {
+    afterRenderEffect(() => {
+      const scrollKey = this.messageScrollKey();
+      if (scrollKey === this.lastMessageScrollKey) {
+        return;
+      }
+      this.lastMessageScrollKey = scrollKey;
+      const messageList = this.messageList()?.nativeElement;
+      if (messageList) {
+        if (this.preserveMessageScroll) {
+          messageList.scrollTop += messageList.scrollHeight - this.previousMessageScrollHeight;
+          this.preserveMessageScroll = false;
+        } else {
+          this.shouldStickToMessageBottom = true;
+          this.scheduleMessageScrollToBottom(messageList);
+        }
+      }
+    });
+    afterNextRender(() => {
+      this.restoreNotificationSoundPreference();
+      this.restoreLastThemePreference();
+      this.restoreSession();
+    });
+  }
+
+  private loadAdminPanel(): void {
+    this.adminLoading.set(true);
+    forkJoin({
+      users: this.api.getAdminUsers(),
+      posts: this.api.getAdminPosts(),
+    }).subscribe({
+      next: ({ users, posts }) => {
+        this.adminUsers.set(users);
+        this.adminPosts.set(posts);
+        this.adminLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.adminLoading.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  onMessageListScroll(): void {
+    const messageList = this.messageList()?.nativeElement;
+    if (messageList) {
+      this.shouldStickToMessageBottom =
+        messageList.scrollHeight - messageList.clientHeight - messageList.scrollTop <= 24;
+    }
+    if (
+      !messageList ||
+      messageList.scrollTop > 24 ||
+      !this.hasOlderMessages() ||
+      this.loadingOlderMessages()
+    ) {
+      return;
+    }
+
+    const conversation = this.selectedConversation();
+    const oldestMessage = this.visibleMessages()[0];
+    if (!conversation || !oldestMessage) {
+      return;
+    }
+
+    this.loadingOlderMessages.set(true);
+    const requestId = ++this.messageHistoryRequestId;
+    this.previousMessageScrollHeight = messageList.scrollHeight;
+    this.preserveMessageScroll = true;
+    this.api.getMessages(conversation.id, oldestMessage.id).subscribe({
+      next: (page) => {
+        if (
+          this.messageHistoryRequestId !== requestId ||
+          this.selectedConversation()?.id !== conversation.id
+        ) {
+          return;
+        }
+        this.realtime.messages.update((messages) => {
+          const knownIds = new Set(messages.map((message) => message.id));
+          return [...page.messages.filter((message) => !knownIds.has(message.id)), ...messages];
+        });
+        this.hasOlderMessages.set(page.hasMore);
+        this.loadingOlderMessages.set(false);
+        if (this.activePanel() === 'chat') {
+          this.markMessagesDisplayed(conversation.id);
+        }
+      },
+      error: (error: unknown) => {
+        if (this.messageHistoryRequestId !== requestId) {
+          return;
+        }
+        this.preserveMessageScroll = false;
+        this.loadingOlderMessages.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  onMessageContentLoaded(): void {
+    const messageList = this.messageList()?.nativeElement;
+    if (messageList && this.shouldStickToMessageBottom) {
+      this.scheduleMessageScrollToBottom(messageList);
+    }
+  }
+
+  onMessageInput(): void {
+    const conversationId = this.selectedConversation()?.id;
+    if (conversationId === undefined || this.realtime.connectionState() !== 'connected') {
+      return;
+    }
+    if (this.typingConversationId !== undefined && this.typingConversationId !== conversationId) {
+      this.stopTyping();
+    }
+    this.typingConversationId = conversationId;
+    this.realtime.setTyping(conversationId, true);
+    if (this.typingTimer) {
+      clearTimeout(this.typingTimer);
+    }
+    this.typingTimer = setTimeout(() => this.stopTyping(conversationId), 1200);
+  }
+
+  private stopTyping(conversationId = this.typingConversationId): void {
+    if (this.typingTimer) {
+      clearTimeout(this.typingTimer);
+      this.typingTimer = undefined;
+    }
+    if (conversationId !== undefined) {
+      this.realtime.setTyping(conversationId, false);
+    }
+    this.typingConversationId = undefined;
+  }
+
+  private handleRealtimeMessage(message: ChatMessage): void {
+    const conversation = this.selectedConversation();
+    const username = this.auth.currentUser()?.username.toLowerCase();
+    const alreadyRead = conversation?.group
+      ? message.readBy.some((reader) => reader.username.toLowerCase() === username)
+      : !!message.displayedAt;
+    if (
+      this.activePanel() === 'chat' &&
+      conversation?.id === message.conversationId &&
+      message.senderUsername !== this.auth.currentUser()?.username &&
+      !alreadyRead
+    ) {
+      this.markMessagesDisplayed(conversation.id);
+    }
+  }
+
+  messageStatusLabel(message: ChatMessage): string {
+    if (!this.selectedConversation()?.group) {
+      return message.displayedAt ? 'Wyświetlono' : 'Wysłano';
+    }
+    if (message.readBy.length === 0) {
+      return 'Wysłano';
+    }
+    return `Wyświetlono: ${message.readBy.map((reader) => reader.displayName).join(', ')}`;
+  }
+
+  private handlePresenceUpdate(update: PresenceUpdate): void {
+    const updateProfile = (profile: Profile): Profile =>
+      profile.username.toLowerCase() === update.username.toLowerCase()
+        ? { ...profile, online: update.online }
+        : profile;
+
+    this.friends.update((profiles) => profiles.map(updateProfile));
+    this.suggestions.update((profiles) => profiles.map(updateProfile));
+    this.searchResults.update((profiles) => profiles.map(updateProfile));
+    this.requests.update((requests) =>
+      requests.map((request) => ({ ...request, user: updateProfile(request.user) })),
+    );
+    this.notifications.update((notifications) =>
+      notifications.map((notification) => ({
+        ...notification,
+        user: updateProfile(notification.user),
+      })),
+    );
+    this.viewedProfile.update((profile) => (profile ? updateProfile(profile) : null));
+    this.selectedConversation.update((conversation) =>
+      conversation
+        ? {
+            ...conversation,
+            friend: conversation.friend ? updateProfile(conversation.friend) : null,
+            participants: conversation.participants?.map(updateProfile),
+          }
+        : null,
+    );
+    this.conversations.update((conversations) =>
+      conversations.map((conversation) => ({
+        ...conversation,
+        friend: conversation.friend ? updateProfile(conversation.friend) : null,
+        participants: conversation.participants?.map(updateProfile),
+      })),
+    );
+  }
+
+  private markMessagesDisplayed(conversationId: number): void {
+    this.api.markMessagesDisplayed(conversationId).subscribe({
+      next: (updatedMessages) => {
+        if (this.selectedConversation()?.id !== conversationId || updatedMessages.length === 0) {
+          return;
+        }
+        const updates = new Map(updatedMessages.map((message) => [message.id, message]));
+        this.realtime.messages.update((messages) =>
+          messages.map((message) => updates.get(message.id) ?? message),
+        );
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  private loadProfilePosts(userId: number): void {
+    const requestId = ++this.profilePostsRequestId;
+    this.profilePosts.set([]);
+    this.api.getPostsForUser(userId).subscribe({
+      next: (posts) => {
+        if (requestId === this.profilePostsRequestId) {
+          this.profilePosts.set(posts);
+        }
+      },
+      error: (error: unknown) => {
+        if (requestId === this.profilePostsRequestId) {
+          this.fail(error);
+        }
+      },
+    });
+  }
+
+  setRegisterMode(value: boolean): void {
+    this.errorMessage.set('');
+    this.registerMode.set(value);
+    this.authForm.controls.username.setValidators(
+      value
+        ? [Validators.required, Validators.pattern(/^[a-zA-Z0-9_]{3,30}$/)]
+        : [Validators.required],
+    );
+    this.authForm.controls.username.updateValueAndValidity();
+    this.authForm.controls.email.setValidators(
+      value ? [Validators.required, Validators.email] : [],
+    );
+    this.authForm.controls.displayName.setValidators(
+      value ? [Validators.required, Validators.maxLength(60)] : [],
+    );
+    this.authForm.controls.email.updateValueAndValidity();
+    this.authForm.controls.displayName.updateValueAndValidity();
+  }
+
+  submitAuth(): void {
+    if (this.authForm.invalid || this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.errorMessage.set('');
+    const { username, password, email, displayName } = this.authForm.getRawValue();
+    const result = this.registerMode()
+      ? this.auth.register(username, email, password, displayName)
+      : this.auth.login(username, password);
+    result.subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.sessionError.set('');
+        this.authReady.set(true);
+        this.authForm.reset();
+        this.clearDashboard();
+        this.setRegisterMode(false);
+        this.loadDashboard();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  saveProfile(): void {
+    if (this.profileForm.invalid || this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    const { displayName, bio } = this.profileForm.getRawValue();
+    this.api.updateProfile(displayName, bio).subscribe({
+      next: (profile) => {
+        this.auth.currentUser.set(profile);
+        this.busy.set(false);
+        this.profileEditorOpen.set(false);
+        this.successMessage.set('Profil został zapisany.');
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  saveAccountSettings(): void {
+    if (this.accountForm.invalid || this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    const previousUsername = this.auth.currentUser()?.username;
+    const { username, email, currentPassword } = this.accountForm.getRawValue();
+    this.auth.updateAccountSettings(username.trim(), email.trim(), currentPassword).subscribe({
+      next: (settings) => {
+        this.updateCurrentUsername(settings);
+        this.accountForm.reset({
+          username: settings.username,
+          email: settings.email,
+          currentPassword: '',
+        });
+        this.busy.set(false);
+        this.successMessage.set('Dane konta zostały zapisane.');
+        if (previousUsername !== settings.username) {
+          this.reconnectAfterUsernameChange();
+        }
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  savePassword(): void {
+    if (this.passwordForm.invalid || this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    const { currentPassword, newPassword } = this.passwordForm.getRawValue();
+    this.auth.changePassword(currentPassword, newPassword).subscribe({
+      next: () => {
+        this.passwordForm.reset();
+        this.busy.set(false);
+        this.successMessage.set('Hasło zostało zmienione.');
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  saveStatus(): void {
+    if (this.statusForm.invalid || this.busy()) {
+      return;
+    }
+    this.busy.set(true);
+    const { availability, customStatus } = this.statusForm.getRawValue();
+    this.api.updateStatus(availability, customStatus).subscribe({
+      next: (profile) => {
+        this.auth.currentUser.set(profile);
+        this.busy.set(false);
+        this.statusEditorOpen.set(false);
+        this.successMessage.set('Twój status został zaktualizowany.');
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  presenceLabel(status: PresenceStatus): string {
+    switch (status) {
+      case 'AVAILABLE':
+        return 'Dostępny';
+      case 'AFK':
+        return 'AFK';
+      case 'BUSY':
+        return 'Zajęty';
+      case 'INVISIBLE':
+        return 'Niewidoczny';
+      case 'OFFLINE':
+        return 'Offline';
+    }
+  }
+
+  profilePresenceLabel(profile: Profile): string {
+    return profile.online ? this.presenceLabel(profile.availability) : 'Offline';
+  }
+
+  private friendSortPriority(profile: Profile): number {
+    if (
+      !profile.online ||
+      profile.availability === 'OFFLINE' ||
+      profile.availability === 'INVISIBLE'
+    ) {
+      return 2;
+    }
+    if (profile.availability === 'AVAILABLE') {
+      return 0;
+    }
+    if (profile.availability === 'AFK') {
+      return 1;
+    }
+    return 2;
+  }
+
+  toggleProfileEditor(): void {
+    const opening = !this.profileEditorOpen();
+    this.profileEditorOpen.set(opening);
+    if (opening) {
+      const profile = this.auth.currentUser();
+      this.profileForm.patchValue({
+        displayName: profile?.displayName ?? '',
+        bio: profile?.bio ?? '',
+      });
+      this.statusEditorOpen.set(false);
+    }
+  }
+
+  toggleStatusEditor(): void {
+    const opening = !this.statusEditorOpen();
+    this.statusEditorOpen.set(opening);
+    if (opening) {
+      const profile = this.auth.currentUser();
+      this.statusForm.patchValue({
+        availability:
+          !profile?.availability || profile.availability === 'OFFLINE'
+            ? 'AVAILABLE'
+            : profile.availability,
+        customStatus: profile?.customStatus ?? '',
+      });
+      this.profileEditorOpen.set(false);
+    }
+  }
+
+  closeProfileEditor(): void {
+    this.profileEditorOpen.set(false);
+  }
+
+  closeStatusEditor(): void {
+    this.statusEditorOpen.set(false);
+  }
+
+  uploadPhoto(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const photo = input.files?.[0];
+    input.value = '';
+    if (!photo || this.busy()) {
+      return;
+    }
+    if (!['image/jpeg', 'image/png'].includes(photo.type) || photo.size > MAX_IMAGE_SOURCE_BYTES) {
+      this.errorMessage.set('Wybierz zdjęcie PNG lub JPG o maksymalnym rozmiarze 20 MB.');
+      return;
+    }
+    this.busy.set(true);
+    from(this.imageCompression.compress(photo))
+      .pipe(switchMap((compressedPhoto) => this.api.uploadPhoto(compressedPhoto)))
+      .subscribe({
+        next: (profile) => {
+          this.auth.currentUser.set(profile);
+          this.busy.set(false);
+          this.successMessage.set('Zdjęcie profilowe zostało zmienione.');
+        },
+        error: (error: unknown) => this.fail(error),
+      });
+  }
+
+  selectPostImage(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const image = input.files?.[0] ?? null;
+    input.value = '';
+    if (!image) {
+      return;
+    }
+    if (!['image/png', 'image/jpeg'].includes(image.type) || image.size > MAX_IMAGE_SOURCE_BYTES) {
+      this.errorMessage.set('Wybierz zdjęcie PNG lub JPG o maksymalnym rozmiarze 20 MB.');
+      return;
+    }
+    this.errorMessage.set('');
+    this.selectedPostImage.set(image);
+    this.removeExistingPostImage.set(false);
+  }
+
+  clearSelectedPostImage(): void {
+    this.selectedPostImage.set(null);
+  }
+
+  toggleRemoveExistingPostImage(event: Event): void {
+    this.removeExistingPostImage.set((event.target as HTMLInputElement).checked);
+  }
+
+  startEditPost(post: SocialPost): void {
+    this.editingPostId.set(post.id);
+    this.postContent.setValue(post.content);
+    this.selectedPostImage.set(null);
+    this.removeExistingPostImage.set(false);
+    this.activePanel.set('home');
+    this.mobileMenuOpen.set(false);
+  }
+
+  cancelPostEdit(): void {
+    this.editingPostId.set(null);
+    this.postContent.reset('');
+    this.selectedPostImage.set(null);
+    this.removeExistingPostImage.set(false);
+  }
+
+  submitPost(): void {
+    if (this.savingPost() || this.postContent.invalid) {
+      return;
+    }
+    const content = this.postContent.value.trim();
+    const image = this.selectedPostImage();
+    const existingPost = this.editingPost();
+    if (!content && !image && !(existingPost?.imageUrl && !this.removeExistingPostImage())) {
+      this.errorMessage.set('Wpis musi zawierać tekst lub zdjęcie.');
+      return;
+    }
+
+    this.savingPost.set(true);
+    this.errorMessage.set('');
+    const postId = this.editingPostId();
+    const savePost = (uploadImage: File | null) =>
+      postId === null
+        ? this.api.createPost(content, uploadImage)
+        : this.api.updatePost(postId, content, uploadImage, this.removeExistingPostImage());
+    const request = image
+      ? from(this.imageCompression.compress(image)).pipe(
+          switchMap((compressed) => savePost(compressed)),
+        )
+      : savePost(null);
+    request.pipe(timeout({ first: POST_SAVE_TIMEOUT_MS })).subscribe({
+      next: (post) => {
+        this.feedPosts.update((posts) =>
+          [post, ...posts.filter((item) => item.id !== post.id)].sort(
+            (first, second) =>
+              new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime(),
+          ),
+        );
+        this.profilePosts.update((posts) =>
+          [post, ...posts.filter((item) => item.id !== post.id)].sort(
+            (first, second) =>
+              new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime(),
+          ),
+        );
+        this.savingPost.set(false);
+        this.cancelPostEdit();
+        this.successMessage.set(
+          postId === null ? 'Wpis został opublikowany.' : 'Wpis został zapisany.',
+        );
+      },
+      error: (error: unknown) => {
+        this.savingPost.set(false);
+        if (error instanceof TimeoutError) {
+          this.errorMessage.set(
+            'Zapisywanie wpisu trwało zbyt długo. Sprawdź połączenie i spróbuj ponownie.',
+          );
+        } else {
+          this.fail(error);
+        }
+      },
+    });
+  }
+
+  deletePost(post: SocialPost): void {
+    this.api.deletePost(post.id).subscribe({
+      next: () => {
+        this.feedPosts.update((posts) => posts.filter((item) => item.id !== post.id));
+        this.profilePosts.update((posts) => posts.filter((item) => item.id !== post.id));
+        this.successMessage.set('Wpis został usunięty.');
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  isPostCommentsExpanded(postId: number): boolean {
+    return this.expandedPostIds().has(postId);
+  }
+
+  postCommentDraft(postId: number): string {
+    return this.commentDrafts()[postId] ?? '';
+  }
+
+  postLikeTooltip(postId: number): string {
+    const likers = this.postLikers()[postId];
+    if (likers !== undefined) {
+      return likers.length
+        ? `Polubili: ${likers.map((liker) => `${liker.displayName} (@${liker.username})`).join(', ')}`
+        : 'Nikt jeszcze nie polubił tego wpisu.';
+    }
+    return this.postLikersLoading().has(postId)
+      ? 'Wczytuję listę polubień…'
+      : 'Najedź, aby zobaczyć, kto polubił wpis.';
+  }
+
+  showPostLikersTooltip(postId: number): void {
+    this.activePostLikerTooltipId.set(postId);
+    this.loadPostLikers(postId);
+  }
+
+  hidePostLikersTooltip(postId: number): void {
+    if (this.activePostLikerTooltipId() === postId) {
+      this.activePostLikerTooltipId.set(null);
+    }
+  }
+
+  loadPostLikers(postId: number): void {
+    if (this.postLikers()[postId] !== undefined || this.postLikersLoading().has(postId)) {
+      return;
+    }
+    this.postLikersLoading.update((ids) => new Set(ids).add(postId));
+    this.api.getPostLikers(postId).subscribe({
+      next: (likers) => {
+        this.postLikers.update((current) => ({ ...current, [postId]: likers }));
+        this.postLikersLoading.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(postId);
+          return updated;
+        });
+      },
+      error: (error: unknown) => {
+        this.postLikersLoading.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(postId);
+          return updated;
+        });
+        this.hidePostLikersTooltip(postId);
+        this.fail(error);
+      },
+    });
+  }
+
+  updatePostCommentDraft(postId: number, event: Event): void {
+    const content = (event.target as HTMLTextAreaElement).value;
+    this.commentDrafts.update((drafts) => ({ ...drafts, [postId]: content }));
+  }
+
+  togglePostComments(post: SocialPost): void {
+    const expanded = new Set(this.expandedPostIds());
+    if (expanded.has(post.id)) {
+      expanded.delete(post.id);
+      this.expandedPostIds.set(expanded);
+      return;
+    }
+
+    expanded.add(post.id);
+    this.expandedPostIds.set(expanded);
+    if (this.postComments()[post.id] === undefined) {
+      this.loadPostComments(post);
+    }
+  }
+
+  loadMorePostComments(post: SocialPost): void {
+    const oldestComment = this.postComments()[post.id]?.[0];
+    if (oldestComment && this.postCommentsHasMore()[post.id]) {
+      this.loadPostComments(post, oldestComment.id);
+    }
+  }
+
+  submitPostComment(post: SocialPost, event: Event): void {
+    event.preventDefault();
+    const content = this.postCommentDraft(post.id).trim();
+    if (!content || this.postingCommentIds().has(post.id)) {
+      return;
+    }
+
+    this.postingCommentIds.update((ids) => new Set(ids).add(post.id));
+    this.api.addPostComment(post.id, content).subscribe({
+      next: (comment) => {
+        this.postComments.update((comments) => ({
+          ...comments,
+          [post.id]: [...(comments[post.id] ?? []), comment],
+        }));
+        this.commentDrafts.update((drafts) => ({ ...drafts, [post.id]: '' }));
+        this.updatePostCommentCount(post.id, 1);
+        this.postingCommentIds.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(post.id);
+          return updated;
+        });
+      },
+      error: (error: unknown) => {
+        this.postingCommentIds.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(post.id);
+          return updated;
+        });
+        this.fail(error);
+      },
+    });
+  }
+
+  togglePostLike(post: SocialPost): void {
+    if (this.pendingPostLikeIds().has(post.id)) {
+      return;
+    }
+    this.pendingPostLikeIds.update((ids) => new Set(ids).add(post.id));
+    this.api.setPostLiked(post.id, !post.likedByCurrentUser).subscribe({
+      next: (updatedPost) => {
+        this.updatePostInLists(updatedPost);
+        this.updatePostLikers(post.id, updatedPost.likedByCurrentUser);
+        this.pendingPostLikeIds.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(post.id);
+          return updated;
+        });
+      },
+      error: (error: unknown) => {
+        this.pendingPostLikeIds.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(post.id);
+          return updated;
+        });
+        this.fail(error);
+      },
+    });
+  }
+
+  togglePostCommentLike(postId: number, comment: PostComment): void {
+    if (this.pendingPostCommentLikeIds().has(comment.id)) {
+      return;
+    }
+    this.pendingPostCommentLikeIds.update((ids) => new Set(ids).add(comment.id));
+    this.api.setPostCommentLiked(postId, comment.id, !comment.likedByCurrentUser).subscribe({
+      next: (updatedComment) => {
+        this.postComments.update((comments) => ({
+          ...comments,
+          [postId]: (comments[postId] ?? []).map((item) =>
+            item.id === updatedComment.id ? updatedComment : item,
+          ),
+        }));
+        this.pendingPostCommentLikeIds.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(comment.id);
+          return updated;
+        });
+      },
+      error: (error: unknown) => {
+        this.pendingPostCommentLikeIds.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(comment.id);
+          return updated;
+        });
+        this.fail(error);
+      },
+    });
+  }
+
+  private loadPostComments(post: SocialPost, beforeCommentId?: number): void {
+    if (this.postCommentsLoading().has(post.id)) {
+      return;
+    }
+    this.postCommentsLoading.update((ids) => new Set(ids).add(post.id));
+    this.api.getPostComments(post.id, beforeCommentId).subscribe({
+      next: (page) => {
+        this.postComments.update((comments) => {
+          const existing = comments[post.id] ?? [];
+          const combined =
+            beforeCommentId === undefined ? page.comments : [...page.comments, ...existing];
+          return {
+            ...comments,
+            [post.id]: combined.filter(
+              (comment, index) => combined.findIndex((item) => item.id === comment.id) === index,
+            ),
+          };
+        });
+        this.postCommentsHasMore.update((hasMore) => ({
+          ...hasMore,
+          [post.id]: page.hasMore,
+        }));
+        this.postCommentsLoading.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(post.id);
+          return updated;
+        });
+      },
+      error: (error: unknown) => {
+        this.postCommentsLoading.update((ids) => {
+          const updated = new Set(ids);
+          updated.delete(post.id);
+          return updated;
+        });
+        this.fail(error);
+      },
+    });
+  }
+
+  private updatePostInLists(updatedPost: SocialPost): void {
+    const replacePost = (posts: SocialPost[]) =>
+      posts.map((post) => (post.id === updatedPost.id ? updatedPost : post));
+    this.feedPosts.update(replacePost);
+    this.profilePosts.update(replacePost);
+    this.adminPosts.update(replacePost);
+  }
+
+  private updatePostLikers(postId: number, liked: boolean): void {
+    const likers = this.postLikers()[postId];
+    const currentUser = this.auth.currentUser();
+    if (likers === undefined || !currentUser) {
+      return;
+    }
+    const remaining = likers.filter(
+      (liker) => liker.username.toLowerCase() !== currentUser.username.toLowerCase(),
+    );
+    if (liked) {
+      remaining.push({
+        username: currentUser.username,
+        displayName: currentUser.displayName,
+      });
+    }
+    this.postLikers.update((current) => ({ ...current, [postId]: remaining }));
+  }
+
+  private updatePostCommentCount(postId: number, change: number): void {
+    const adjustCount = (posts: SocialPost[]) =>
+      posts.map((post) =>
+        post.id === postId ? { ...post, commentCount: post.commentCount + change } : post,
+      );
+    this.feedPosts.update(adjustCount);
+    this.profilePosts.update(adjustCount);
+    this.adminPosts.update(adjustCount);
+  }
+
+  deleteAdminPost(post: SocialPost): void {
+    if (
+      !this.document.defaultView?.confirm(
+        `Usunąć wpis użytkownika @${post.author.username}? Tej operacji nie można cofnąć.`,
+      )
+    ) {
+      return;
+    }
+    this.adminMutationPending.set(true);
+    this.api.deleteAdminPost(post.id).subscribe({
+      next: () => {
+        this.adminPosts.update((posts) => posts.filter((item) => item.id !== post.id));
+        this.feedPosts.update((posts) => posts.filter((item) => item.id !== post.id));
+        this.profilePosts.update((posts) => posts.filter((item) => item.id !== post.id));
+        this.adminMutationPending.set(false);
+        this.successMessage.set('Wpis został usunięty przez administratora.');
+      },
+      error: (error: unknown) => {
+        this.adminMutationPending.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  deleteAdminUser(user: AdminUser): void {
+    if (user.id === this.auth.currentUser()?.id || user.role === 'ADMIN') {
+      return;
+    }
+    if (
+      !this.document.defaultView?.confirm(
+        `Usunąć konto @${user.username} i powiązane dane? Tej operacji nie można cofnąć.`,
+      )
+    ) {
+      return;
+    }
+    this.adminMutationPending.set(true);
+    this.api.deleteAdminUser(user.id).subscribe({
+      next: () => {
+        this.adminUsers.update((users) => users.filter((item) => item.id !== user.id));
+        this.adminPosts.update((posts) => posts.filter((post) => post.author.id !== user.id));
+        this.feedPosts.update((posts) => posts.filter((post) => post.author.id !== user.id));
+        this.profilePosts.update((posts) => posts.filter((post) => post.author.id !== user.id));
+        this.friends.update((friends) => friends.filter((friend) => friend.id !== user.id));
+        this.requests.update((requests) =>
+          requests.filter((request) => request.user.id !== user.id),
+        );
+        this.suggestions.update((suggestions) =>
+          suggestions.filter((suggestion) => suggestion.id !== user.id),
+        );
+        const deletedConversationIds = new Set(
+          this.conversations()
+            .filter((conversation) => !conversation.group && conversation.friend?.id === user.id)
+            .map((conversation) => conversation.id),
+        );
+        this.conversations.update((conversations) =>
+          conversations
+            .filter((conversation) => !deletedConversationIds.has(conversation.id))
+            .map((conversation) =>
+              conversation.group
+                ? {
+                    ...conversation,
+                    participants: conversation.participants?.filter(
+                      (participant) => participant.id !== user.id,
+                    ),
+                  }
+                : conversation,
+            ),
+        );
+        const selectedConversation = this.selectedConversation();
+        if (selectedConversation && deletedConversationIds.has(selectedConversation.id)) {
+          this.selectedConversation.set(null);
+          this.realtime.messages.set([]);
+        } else if (selectedConversation?.group) {
+          this.selectedConversation.set({
+            ...selectedConversation,
+            participants: selectedConversation.participants?.filter(
+              (participant) => participant.id !== user.id,
+            ),
+          });
+          this.realtime.messages.update((messages) =>
+            messages.filter(
+              (message) => message.senderUsername.toLowerCase() !== user.username.toLowerCase(),
+            ),
+          );
+        }
+        this.adminMutationPending.set(false);
+        this.successMessage.set('Konto użytkownika i powiązane dane zostały usunięte.');
+      },
+      error: (error: unknown) => {
+        this.adminMutationPending.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  searchUsers(): void {
+    const query = this.searchForm.controls.query.value.trim();
+    if (!query) {
+      this.searchResults.set([]);
+      return;
+    }
+    this.api.searchUsers(query).subscribe({
+      next: (people) => this.searchResults.set(people),
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  invite(person: Profile): void {
+    this.api.invite(person.username).subscribe({
+      next: () => {
+        this.successMessage.set(`Wysłano zaproszenie do ${person.displayName}.`);
+        this.refreshSocialLists();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  respond(request: FriendRequest, accept: boolean): void {
+    this.api.respondToRequest(request.id, accept).subscribe({
+      next: () => {
+        this.successMessage.set(accept ? 'Zaproszenie zaakceptowane.' : 'Zaproszenie odrzucone.');
+        this.refreshSocialLists();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  openConversation(friend: Profile): void {
+    this.api.openConversation(friend.username).subscribe({
+      next: (conversation) => {
+        this.conversations.update((items) =>
+          items.some((item) => item.id === conversation.id) ? items : [conversation, ...items],
+        );
+        this.activePanel.set('chat');
+        this.selectConversation(conversation);
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  toggleGroupCreation(): void {
+    if (this.groupCreationOpen()) {
+      this.closeGroupCreation();
+    } else {
+      this.groupCreationOpen.set(true);
+    }
+  }
+
+  onGroupFormSubmit(event: Event): void {
+    event.preventDefault();
+    this.createGroupConversation();
+  }
+
+  toggleGroupMember(friendId: number): void {
+    this.selectedGroupMemberIds.update((memberIds) => {
+      const updatedIds = new Set(memberIds);
+      if (updatedIds.has(friendId)) {
+        updatedIds.delete(friendId);
+      } else {
+        updatedIds.add(friendId);
+      }
+      return updatedIds;
+    });
+  }
+
+  closeGroupCreation(): void {
+    this.groupCreationOpen.set(false);
+    this.selectedGroupMemberIds.set(new Set());
+    this.groupName.reset();
+  }
+
+  createGroupConversation(): void {
+    const selectedFriends = this.friends().filter((friend) =>
+      this.selectedGroupMemberIds().has(friend.id),
+    );
+    if (selectedFriends.length < 2) {
+      this.errorMessage.set('Wybierz co najmniej dwie osoby do rozmowy grupowej.');
+      return;
+    }
+    this.api
+      .createGroup(
+        this.groupName.value.trim(),
+        selectedFriends.map((friend) => friend.id),
+      )
+      .subscribe({
+        next: (conversation) => {
+          this.conversations.update((conversations) => [
+            conversation,
+            ...conversations.filter((item) => item.id !== conversation.id),
+          ]);
+          this.closeGroupCreation();
+          this.selectConversation(conversation);
+        },
+        error: (error: unknown) => this.fail(error),
+      });
+  }
+
+  conversationTitle(conversation: Conversation): string {
+    if (!conversation.group) {
+      return conversation.friend?.displayName ?? 'Rozmowa';
+    }
+    return (
+      conversation.name?.trim() ||
+      conversation.participants?.map((participant) => participant.displayName).join(', ') ||
+      'Rozmowa grupowa'
+    );
+  }
+
+  groupParticipantsLabel(conversation: Conversation): string {
+    return (
+      conversation.participants?.map((participant) => participant.displayName).join(', ') ?? ''
+    );
+  }
+
+  typingParticipantsLabel(): string {
+    const conversation = this.selectedConversation();
+    const names = this.typingParticipants().map((status) => {
+      const participant =
+        conversation?.participants?.find(
+          (profile) => profile.username.toLowerCase() === status.username.toLowerCase(),
+        ) ??
+        (conversation?.friend?.username.toLowerCase() === status.username.toLowerCase()
+          ? conversation.friend
+          : undefined);
+      return participant?.displayName ?? status.username;
+    });
+    if (names.length <= 1) {
+      return `${names[0] ?? ''} pisze…`;
+    }
+    return `${names.join(', ')} piszą…`;
+  }
+
+  selectConversation(conversation: Conversation): void {
+    this.stopTyping();
+    this.selectedConversation.set(conversation);
+    this.shouldStickToMessageBottom = true;
+    this.messageHistoryRequestId++;
+    this.emojiPickerOpen.set(false);
+    this.reactionPickerMessageId.set(null);
+    this.realtime.messages.set([]);
+    this.hasOlderMessages.set(false);
+    this.loadingOlderMessages.set(false);
+    this.preserveMessageScroll = false;
+    this.api.getMessages(conversation.id).subscribe({
+      next: (page) => {
+        if (this.selectedConversation()?.id === conversation.id) {
+          this.realtime.messages.set(page.messages);
+          this.hasOlderMessages.set(page.hasMore);
+          if (this.activePanel() === 'chat') {
+            this.markMessagesDisplayed(conversation.id);
+          }
+        }
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  sendMessage(): void {
+    const conversation = this.selectedConversation();
+    const content = this.messageForm.controls.content.value.trim();
+    if (!conversation || !content || this.messageForm.invalid) {
+      return;
+    }
+    try {
+      this.realtime.send(conversation.id, content);
+      this.stopTyping();
+      this.messageForm.reset();
+    } catch (error: unknown) {
+      this.fail(error);
+    }
+  }
+
+  sendChatImage(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const image = input.files?.[0];
+    input.value = '';
+    if (!image) {
+      return;
+    }
+    if (!['image/jpeg', 'image/png'].includes(image.type) || image.size > MAX_IMAGE_SOURCE_BYTES) {
+      this.errorMessage.set('Wybierz zdjęcie PNG lub JPG o maksymalnym rozmiarze 20 MB.');
+      return;
+    }
+    const conversation = this.selectedConversation();
+    if (!conversation || this.sendingImage()) {
+      return;
+    }
+
+    const content = this.messageForm.controls.content.value.trim();
+    this.sendingImage.set(true);
+    from(this.imageCompression.compress(image))
+      .pipe(switchMap((compressed) => this.api.sendChatImage(conversation.id, compressed, content)))
+      .subscribe({
+        next: (message) => {
+          this.realtime.messages.update((messages) =>
+            messages.some((item) => item.id === message.id) ? messages : [...messages, message],
+          );
+          this.messageForm.reset();
+          this.stopTyping();
+          this.sendingImage.set(false);
+        },
+        error: (error: unknown) => {
+          this.sendingImage.set(false);
+          this.fail(error);
+        },
+      });
+  }
+
+  toggleEmojiPicker(): void {
+    this.emojiPickerOpen.update((open) => {
+      if (!open) {
+        this.reactionPickerMessageId.set(null);
+      }
+      return !open;
+    });
+  }
+
+  insertEmoji(emoji: string): void {
+    const control = this.messageForm.controls.content;
+    const input = this.messageInput()?.nativeElement;
+    const start = input?.selectionStart ?? control.value.length;
+    const end = input?.selectionEnd ?? start;
+    control.setValue(`${control.value.slice(0, start)}${emoji}${control.value.slice(end)}`);
+    this.emojiPickerOpen.set(false);
+    input?.focus();
+    const cursor = start + emoji.length;
+    input?.setSelectionRange(cursor, cursor);
+  }
+
+  toggleReactionPicker(messageId: number): void {
+    this.emojiPickerOpen.set(false);
+    this.reactionPickerMessageId.update((currentId) =>
+      currentId === messageId ? null : messageId,
+    );
+  }
+
+  toggleMessageReaction(messageId: number, emoji: string): void {
+    const conversation = this.selectedConversation();
+    if (!conversation || this.pendingReactionMessageIds().has(messageId)) {
+      return;
+    }
+
+    this.reactionPickerMessageId.set(null);
+    this.pendingReactionMessageIds.update((ids) => new Set(ids).add(messageId));
+    this.api.toggleMessageReaction(conversation.id, messageId, emoji).subscribe({
+      next: (message) => {
+        this.realtime.messages.update((messages) =>
+          messages.map((existing) => (existing.id === message.id ? message : existing)),
+        );
+        this.pendingReactionMessageIds.update((ids) => {
+          const next = new Set(ids);
+          next.delete(messageId);
+          return next;
+        });
+      },
+      error: (error: unknown) => {
+        this.pendingReactionMessageIds.update((ids) => {
+          const next = new Set(ids);
+          next.delete(messageId);
+          return next;
+        });
+        this.fail(error);
+      },
+    });
+  }
+
+  toggleNotifications(): void {
+    this.mobileMenuOpen.set(false);
+    this.notificationsOpen.update((open) => !open);
+  }
+
+  toggleMobileMenu(): void {
+    this.notificationsOpen.set(false);
+    this.mobileMenuOpen.update((open) => !open);
+  }
+
+  closeMobileMenu(): void {
+    this.mobileMenuOpen.set(false);
+  }
+
+  setActivePanel(panel: Panel): void {
+    if (panel === 'admin' && !this.auth.currentUser()?.admin) {
+      this.activePanel.set('home');
+      return;
+    }
+    if (panel !== 'chat') {
+      this.stopTyping();
+    }
+    this.viewedProfile.set(null);
+    if (panel !== 'profile') {
+      this.profileEditorOpen.set(false);
+      this.statusEditorOpen.set(false);
+    }
+    this.activePanel.set(panel);
+    if (panel === 'profile') {
+      const currentUser = this.auth.currentUser();
+      if (currentUser) {
+        this.loadProfilePosts(currentUser.id);
+      }
+    }
+    if (panel === 'admin') {
+      this.loadAdminPanel();
+    }
+    this.mobileMenuOpen.set(false);
+    this.notificationsOpen.set(false);
+    const conversation = this.selectedConversation();
+    if (panel === 'chat' && conversation) {
+      this.markMessagesDisplayed(conversation.id);
+    }
+  }
+
+  setTheme(theme: ThemePreference): void {
+    this.applyTheme(theme);
+    try {
+      localStorage.setItem(LAST_THEME_STORAGE_KEY, theme);
+      const userId = this.auth.currentUser()?.id;
+      if (userId !== undefined) {
+        localStorage.setItem(`bebok.theme.${userId}`, theme);
+      }
+    } catch {
+      this.errorMessage.set('Nie udało się zapisać ustawienia motywu w tej przeglądarce.');
+    }
+  }
+
+  navigateHome(event: MouseEvent): void {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    this.setActivePanel('home');
+  }
+
+  openUserProfile(profile: Profile): void {
+    this.stopTyping();
+    this.profileEditorOpen.set(false);
+    this.statusEditorOpen.set(false);
+    this.viewedProfile.set(profile);
+    this.activePanel.set('profile');
+    this.loadProfilePosts(profile.id);
+    this.mobileMenuOpen.set(false);
+    this.notificationsOpen.set(false);
+  }
+
+  markNotificationRead(notification: AppNotification): void {
+    this.notifications.update((items) => items.filter((item) => item.id !== notification.id));
+    if (notification.read) {
+      return;
+    }
+    this.api.markNotificationRead(notification.id).subscribe({
+      next: (updated) => {
+        this.notifications.update((items) =>
+          items.map((item) => (item.id === updated.id ? updated : item)),
+        );
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  clearNotifications(): void {
+    if (this.notifications().length === 0 || this.clearingNotifications()) {
+      return;
+    }
+
+    this.clearingNotifications.set(true);
+    this.api.clearNotifications().subscribe({
+      next: () => {
+        this.notifications.set([]);
+        this.clearingNotifications.set(false);
+        this.loadNotifications();
+      },
+      error: (error: unknown) => {
+        this.clearingNotifications.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  openNotification(notification: AppNotification): void {
+    this.markNotificationRead(notification);
+    this.notificationsOpen.set(false);
+    if (notification.type === 'FRIEND_REQUEST') {
+      this.activePanel.set('people');
+      this.refreshSocialLists();
+    } else if (notification.type === 'NEW_MESSAGE' && notification.conversationId !== null) {
+      const conversation = this.conversations().find(
+        (item) => item.id === notification.conversationId,
+      );
+      if (conversation) {
+        this.activePanel.set('chat');
+        this.selectConversation(conversation);
+      } else {
+        this.api.getConversations().subscribe({
+          next: (conversations) => {
+            this.conversations.set(conversations);
+            const latest = conversations.find((item) => item.id === notification.conversationId);
+            if (latest) {
+              this.activePanel.set('chat');
+              this.selectConversation(latest);
+            }
+          },
+          error: (error: unknown) => this.fail(error),
+        });
+      }
+    }
+  }
+
+  notificationTitle(notification: AppNotification): string {
+    switch (notification.type) {
+      case 'NEW_USER_JOINED':
+        return 'Nowy użytkownik';
+      case 'FRIEND_REQUEST':
+        return 'Zaproszenie do znajomych';
+      case 'NEW_MESSAGE':
+        return 'Nowa wiadomość';
+    }
+  }
+
+  notificationSummary(notification: AppNotification): string {
+    switch (notification.type) {
+      case 'NEW_USER_JOINED':
+        return `${notification.user.displayName} dołączył do Beboka.`;
+      case 'FRIEND_REQUEST':
+        return `${notification.user.displayName} zaprasza Cię do znajomych.`;
+      case 'NEW_MESSAGE':
+        return `${notification.user.displayName}: ${notification.messagePreview ?? 'wysłał wiadomość.'}`;
+    }
+  }
+
+  setNotificationSoundEnabled(event: Event): void {
+    const enabled = (event.target as HTMLInputElement).checked;
+    this.notificationSoundEnabled.set(enabled);
+    try {
+      localStorage.setItem('bebok.notification-sound', String(enabled));
+    } catch {
+      this.errorMessage.set('Nie udało się zapisać ustawienia dźwięku w tej przeglądarce.');
+    }
+  }
+
+  testNotificationSound(): void {
+    this.playNotificationSound();
+  }
+
+  togglePushNotifications(): void {
+    if (this.pushNotifications.enabled()) {
+      void this.pushNotifications.disable();
+    } else {
+      void this.pushNotifications.enable();
+    }
+  }
+
+  logout(): void {
+    this.stopTyping();
+    this.mobileMenuOpen.set(false);
+    let detachTimeout: ReturnType<typeof setTimeout> | undefined;
+    const detachPromise = this.pushNotifications.detachFromAccount().catch(() => {
+      this.errorMessage.set('Nie udało się odłączyć powiadomień z tego urządzenia.');
+    });
+    const detachTimeoutPromise = new Promise<void>((resolve) => {
+      detachTimeout = setTimeout(() => {
+        this.errorMessage.set(
+          'Odłączanie powiadomień trwa zbyt długo. Wylogowuję bez czekania na tę operację.',
+        );
+        resolve();
+      }, PUSH_DETACH_BEFORE_LOGOUT_TIMEOUT_MS);
+    });
+    void Promise.race([detachPromise, detachTimeoutPromise]).finally(() => {
+      if (detachTimeout !== undefined) {
+        clearTimeout(detachTimeout);
+      }
+      this.auth.logout().subscribe({
+        next: () => {
+          void this.realtime.disconnect();
+          this.clearDashboard();
+          this.activePanel.set('chat');
+        },
+        error: (error: unknown) => this.fail(error),
+      });
+    });
+  }
+
+  retrySession(): void {
+    this.sessionError.set('');
+    this.authReady.set(false);
+    this.restoreSession();
+  }
+
+  private restoreSession(): void {
+    this.auth.initialize().subscribe({
+      next: () => {
+        this.sessionError.set('');
+        this.authReady.set(true);
+        this.loadDashboard();
+      },
+      error: (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 401) {
+          this.auth.currentUser.set(null);
+          this.authReady.set(true);
+          return;
+        }
+        this.sessionError.set(
+          error instanceof HttpErrorResponse && error.status === 0
+            ? 'Nie można połączyć się z serwerem. Sprawdź, czy backend działa, i spróbuj ponownie.'
+            : 'Nie udało się sprawdzić sesji. Spróbuj ponownie.',
+        );
+      },
+    });
+  }
+
+  private connectRealtime(): void {
+    this.realtime.connect(
+      (message) => this.realtimeError.set(message),
+      (notification) => this.receiveNotification(notification),
+      () => {
+        this.realtimeError.set('');
+        if (this.realtimeHasConnected) {
+          this.refreshSelectedConversationMessages();
+        }
+        this.realtimeHasConnected = true;
+      },
+      (message) => this.handleRealtimeMessage(message),
+      (update) => this.handlePresenceUpdate(update),
+    );
+  }
+
+  private refreshSelectedConversationMessages(): void {
+    const conversationId = this.selectedConversation()?.id;
+    if (conversationId === undefined) {
+      return;
+    }
+
+    this.api.getMessages(conversationId).subscribe({
+      next: (page) => {
+        if (this.selectedConversation()?.id !== conversationId) {
+          return;
+        }
+        this.realtime.messages.update((currentMessages) => {
+          const messagesById = new Map(currentMessages.map((message) => [message.id, message]));
+          page.messages.forEach((message) => messagesById.set(message.id, message));
+          return [...messagesById.values()].sort((first, second) => first.id - second.id);
+        });
+        if (this.activePanel() === 'chat') {
+          this.markMessagesDisplayed(conversationId);
+        }
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  private loadDashboard(): void {
+    forkJoin({
+      profile: this.api.getProfile(),
+      posts: this.api.getPosts(),
+      friends: this.api.getFriends(),
+      requests: this.api.getRequests(),
+      suggestions: this.api.getSuggestions(),
+      conversations: this.api.getConversations(),
+    }).subscribe({
+      next: ({ profile, posts, friends, requests, suggestions, conversations }) => {
+        this.auth.currentUser.set(profile);
+        this.restoreThemePreference(profile.id);
+        this.feedPosts.set(posts);
+        this.friends.set(friends);
+        this.requests.set(requests);
+        this.suggestions.set(suggestions);
+        this.conversations.set(conversations);
+        this.profileForm.patchValue({ displayName: profile.displayName, bio: profile.bio });
+        this.statusForm.patchValue({
+          availability:
+            !profile.availability || profile.availability === 'OFFLINE'
+              ? 'AVAILABLE'
+              : profile.availability,
+          customStatus: profile.customStatus ?? '',
+        });
+        void this.pushNotifications.syncForCurrentUser();
+        this.loadNotifications();
+        this.connectRealtime();
+        const requestedConversationId = new URLSearchParams(window.location.search).get(
+          'conversationId',
+        );
+        const requestedConversation = conversations.find(
+          (conversation) => conversation.id === Number(requestedConversationId),
+        );
+        if (requestedConversationId !== null) {
+          const currentUrl = new URL(window.location.href);
+          currentUrl.searchParams.delete('conversationId');
+          window.history.replaceState(window.history.state, '', currentUrl);
+        }
+        if (requestedConversation) {
+          this.activePanel.set('chat');
+          this.selectConversation(requestedConversation);
+        } else if (!this.selectedConversation() && conversations.length) {
+          this.selectConversation(conversations[0]);
+        }
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  private loadNotifications(): void {
+    this.api.getNotifications().subscribe({
+      next: (notifications) => {
+        const savedIds = new Set(notifications.map((notification) => notification.id));
+        const liveNotifications = this.notifications().filter(
+          (notification) => !notification.read && !savedIds.has(notification.id),
+        );
+        this.notifications.set(
+          [
+            ...liveNotifications,
+            ...notifications.filter((notification) => !notification.read),
+          ].slice(0, 50),
+        );
+      },
+      error: (error: unknown) => {
+        if (error instanceof HttpErrorResponse && error.status === 401) {
+          this.errorMessage.set(
+            'Nie udało się pobrać powiadomień; pozostałe funkcje nadal działają.',
+          );
+          return;
+        }
+        this.fail(error);
+      },
+    });
+  }
+
+  private refreshSocialLists(): void {
+    forkJoin({
+      friends: this.api.getFriends(),
+      requests: this.api.getRequests(),
+      suggestions: this.api.getSuggestions(),
+    }).subscribe({
+      next: ({ friends, requests, suggestions }) => {
+        this.friends.set(friends);
+        this.requests.set(requests);
+        this.suggestions.set(suggestions);
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  loadAccountSettings(): void {
+    if (this.accountSettingsLoaded || this.accountSettingsLoading()) {
+      return;
+    }
+    this.accountSettingsLoading.set(true);
+    this.auth.getAccountSettings().subscribe({
+      next: (settings) => {
+        this.accountSettingsLoaded = true;
+        this.accountForm.reset({
+          username: settings.username,
+          email: settings.email,
+          currentPassword: '',
+        });
+        this.accountSettingsLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.accountSettingsLoading.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  private updateCurrentUsername(settings: AccountSettings): void {
+    const currentUser = this.auth.currentUser();
+    if (!currentUser) {
+      return;
+    }
+    const updatedUser = { ...currentUser, username: settings.username };
+    this.auth.currentUser.set(updatedUser);
+    const updateAuthor = (author: Profile) => (author.id === updatedUser.id ? updatedUser : author);
+    this.feedPosts.update((posts) =>
+      posts.map((post) => ({ ...post, author: updateAuthor(post.author) })),
+    );
+    this.profilePosts.update((posts) =>
+      posts.map((post) => ({ ...post, author: updateAuthor(post.author) })),
+    );
+    const updateConversation = (conversation: Conversation): Conversation => ({
+      ...conversation,
+      friend: conversation.friend ? updateAuthor(conversation.friend) : null,
+      participants: conversation.participants?.map(updateAuthor),
+    });
+    this.conversations.update((conversations) => conversations.map(updateConversation));
+    this.selectedConversation.update((conversation) =>
+      conversation ? updateConversation(conversation) : null,
+    );
+  }
+
+  private reconnectAfterUsernameChange(): void {
+    const selectedConversation = this.selectedConversation();
+    void this.realtime
+      .disconnect()
+      .then(() => {
+        this.connectRealtime();
+        if (selectedConversation) {
+          this.selectConversation(selectedConversation);
+        }
+      })
+      .catch((error: unknown) => this.fail(error));
+  }
+
+  private clearDashboard(): void {
+    this.accountSettingsLoaded = false;
+    this.accountSettingsLoading.set(false);
+    this.accountForm.reset();
+    this.passwordForm.reset();
+    this.friends.set([]);
+    this.requests.set([]);
+    this.searchResults.set([]);
+    this.suggestions.set([]);
+    this.adminUsers.set([]);
+    this.adminPosts.set([]);
+    this.adminLoading.set(false);
+    this.adminMutationPending.set(false);
+    this.conversations.set([]);
+    this.feedPosts.set([]);
+    this.profilePosts.set([]);
+    this.postComments.set({});
+    this.postLikers.set({});
+    this.activePostLikerTooltipId.set(null);
+    this.expandedPostIds.set(new Set());
+    this.postCommentsHasMore.set({});
+    this.postCommentsLoading.set(new Set());
+    this.commentDrafts.set({});
+    this.postingCommentIds.set(new Set());
+    this.pendingPostLikeIds.set(new Set());
+    this.pendingPostCommentLikeIds.set(new Set());
+    this.postLikersLoading.set(new Set());
+    this.cancelPostEdit();
+    this.selectedConversation.set(null);
+    this.notifications.set([]);
+    this.notificationsOpen.set(false);
+    this.mobileMenuOpen.set(false);
+    this.realtimeError.set('');
+  }
+
+  private restoreLastThemePreference(): void {
+    try {
+      const savedPreference = localStorage.getItem(LAST_THEME_STORAGE_KEY);
+      if (savedPreference === 'dark' || savedPreference === 'light') {
+        this.applyTheme(savedPreference);
+      }
+    } catch {
+      this.errorMessage.set('Nie udało się odczytać ustawienia motywu w tej przeglądarce.');
+    }
+  }
+
+  private restoreThemePreference(userId: number): void {
+    let preference = this.theme();
+    try {
+      const savedPreference = localStorage.getItem(`bebok.theme.${userId}`);
+      if (savedPreference === 'dark' || savedPreference === 'light') {
+        preference = savedPreference;
+      }
+      localStorage.setItem(LAST_THEME_STORAGE_KEY, preference);
+    } catch {
+      this.errorMessage.set('Nie udało się przywrócić ustawienia motywu w tej przeglądarce.');
+    }
+    this.applyTheme(preference);
+  }
+
+  private applyTheme(theme: ThemePreference): void {
+    this.theme.set(theme);
+    this.document.documentElement.classList.toggle('theme-dark', theme === 'dark');
+    this.document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', theme === 'dark' ? '#17171f' : '#f7f7fa');
+  }
+
+  private receiveNotification(notification: AppNotification): void {
+    if (this.notifications().some((item) => item.id === notification.id)) {
+      return;
+    }
+    this.notifications.update((items) => [notification, ...items]);
+    if (
+      this.notificationSoundEnabled() &&
+      (notification.type === 'FRIEND_REQUEST' || notification.type === 'NEW_MESSAGE')
+    ) {
+      this.playNotificationSound();
+    }
+  }
+
+  private restoreNotificationSoundPreference(): void {
+    try {
+      const savedPreference = localStorage.getItem('bebok.notification-sound');
+      this.notificationSoundEnabled.set(savedPreference !== 'false');
+    } catch {
+      this.errorMessage.set('Nie udało się odczytać ustawienia dźwięku z tej przeglądarki.');
+    }
+  }
+
+  private playNotificationSound(): void {
+    if (typeof window.AudioContext === 'undefined') {
+      this.errorMessage.set('Ta przeglądarka nie obsługuje dźwięków powiadomień.');
+      return;
+    }
+    const context = new window.AudioContext();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(740, context.currentTime);
+    oscillator.frequency.setValueAtTime(980, context.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.0001, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.08, context.currentTime + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.32);
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.onended = () => void context.close();
+    const start = () => {
+      oscillator.start();
+      oscillator.stop(context.currentTime + 0.34);
+    };
+    if (context.state === 'suspended') {
+      void context
+        .resume()
+        .then(start)
+        .catch(() => {
+          this.errorMessage.set('Nie udało się odtworzyć dźwięku powiadomienia.');
+          void context.close();
+        });
+    } else {
+      start();
+    }
+  }
+
+  private fail(error: unknown): void {
+    this.busy.set(false);
+    if (error instanceof TimeoutError) {
+      this.errorMessage.set('Serwer nie odpowiedział na czas. Sprawdź połączenie i spróbuj ponownie.');
+      return;
+    }
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 401 && this.auth.currentUser()) {
+        this.auth.initialize().subscribe({
+          next: () => {
+            const requestPath = error.url?.split('?')[0] ?? 'API';
+            this.errorMessage.set(
+              `Nie udało się wykonać żądania ${requestPath}. Spróbuj ponownie.`,
+            );
+          },
+          error: (sessionError: unknown) => {
+            if (sessionError instanceof HttpErrorResponse && sessionError.status === 401) {
+              this.auth.currentUser.set(null);
+              this.clearDashboard();
+              void this.realtime.disconnect();
+              this.errorMessage.set('Sesja wygasła. Zaloguj się ponownie.');
+            } else {
+              this.errorMessage.set('Nie udało się sprawdzić sesji. Spróbuj ponownie.');
+            }
+          },
+        });
+        return;
+      }
+      const body: unknown = error.error;
+      if (
+        body &&
+        typeof body === 'object' &&
+        'message' in body &&
+        typeof body.message === 'string'
+      ) {
+        this.errorMessage.set(body.message);
+        return;
+      }
+      this.errorMessage.set(
+        error.status === 0
+          ? 'Nie można połączyć się z serwerem. Sprawdź, czy backend jest uruchomiony.'
+          : `Nie udało się wykonać żądania ${error.url?.split('?')[0] ?? 'API'} (HTTP ${error.status}).`,
+      );
+      return;
+    }
+    this.errorMessage.set(error instanceof Error ? error.message : 'Wystąpił nieoczekiwany błąd.');
+  }
+
+  private scheduleMessageScrollToBottom(messageList: HTMLDivElement): void {
+    const conversationId = this.selectedConversation()?.id;
+    const scrollToBottom = () => {
+      if (
+        this.messageList()?.nativeElement !== messageList ||
+        this.selectedConversation()?.id !== conversationId ||
+        !this.shouldStickToMessageBottom
+      ) {
+        return;
+      }
+      messageList.scrollTop = messageList.scrollHeight;
+    };
+    scrollToBottom();
+    if (typeof requestAnimationFrame === 'undefined') {
+      return;
+    }
+    requestAnimationFrame(() => {
+      scrollToBottom();
+      requestAnimationFrame(scrollToBottom);
+    });
+  }
+}

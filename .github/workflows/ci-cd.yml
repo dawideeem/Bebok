@@ -1,0 +1,95 @@
+name: Bebok CI and Deploy
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Frontend tests and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm test -- --watch=false
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - run: mvn --batch-mode --no-transfer-progress test
+        working-directory: backend
+
+  deploy:
+    name: Deploy to Oracle Cloud
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [frontend, backend]
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: bebok-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package source
+        run: |
+          tar \
+            --exclude='./.git' \
+            --exclude='./.env' \
+            --exclude='./.env.production' \
+            --exclude='./.env.*.local' \
+            --exclude='./backend/.env' \
+            --exclude='./backend/.env.*.local' \
+            --exclude='./frontend/.env' \
+            --exclude='./frontend/.env.*.local' \
+            --exclude='./frontend/node_modules' \
+            --exclude='./frontend/dist' \
+            --exclude='./frontend/.angular' \
+            --exclude='./backend/target' \
+            --exclude='./backend/uploads' \
+            -czf "bebok-${GITHUB_SHA}.tar.gz" .
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.OCI_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Upload release
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+        run: |
+          scp -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes \
+            "bebok-${GITHUB_SHA}.tar.gz" \
+            "${OCI_USER}@${OCI_HOST}:/tmp/bebok-${GITHUB_SHA}.tar.gz"
+      - name: Build and start release
+        env:
+          OCI_HOST: ${{ secrets.OCI_HOST }}
+          OCI_USER: ${{ secrets.OCI_USER }}
+        run: |
+          ssh -i ~/.ssh/id_ed25519 -o StrictHostKeyChecking=yes \
+            "${OCI_USER}@${OCI_HOST}" \
+            "set -eu; release=/opt/bebok/releases/${GITHUB_SHA}; mkdir -p \"\$release\"; tar -xzf /tmp/bebok-${GITHUB_SHA}.tar.gz -C \"\$release\"; cd \"\$release\"; docker compose --parallel 1 --env-file /opt/bebok/.env.production -p bebok -f compose.production.yaml up -d --build --remove-orphans --wait --wait-timeout 240; rm -f /tmp/bebok-${GITHUB_SHA}.tar.gz"

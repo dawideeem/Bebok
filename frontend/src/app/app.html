@@ -1,0 +1,1624 @@
+@if (sessionError()) {
+  <main class="auth-screen" role="alert">
+    <section class="auth-loading">
+      <div class="brand-mark" aria-hidden="true">B</div>
+      <p class="eyebrow">Bebok</p>
+      <p class="muted">{{ sessionError() }}</p>
+      <button mat-flat-button color="primary" type="button" (click)="retrySession()">
+        Spróbuj ponownie
+      </button>
+    </section>
+  </main>
+} @else if (!authReady()) {
+  <main class="auth-screen" role="status" aria-live="polite">
+    <section class="auth-loading">
+      <div class="brand-mark" aria-hidden="true">B</div>
+      <p class="eyebrow">Bebok</p>
+      <p class="muted">Sprawdzam Twoją sesję…</p>
+      <div class="loading-indicator" aria-hidden="true"></div>
+    </section>
+  </main>
+} @else if (!auth.currentUser()) {
+  <main class="auth-screen">
+    <mat-card class="auth-card">
+      <div class="brand-mark" aria-hidden="true">B</div>
+      <p class="eyebrow">Miejsce dla Twoich ludzi</p>
+      <h1>Witaj w Beboku</h1>
+      <p class="muted">Poznaj znajomych i rozmawiaj na żywo.</p>
+
+      <div class="auth-switch" role="group" aria-label="Wybierz formularz">
+        <button mat-button [class.active]="!registerMode()" (click)="registerMode.set(false)">
+          Logowanie
+        </button>
+        <button mat-button [class.active]="registerMode()" (click)="registerMode.set(true)">
+          Rejestracja
+        </button>
+      </div>
+
+      <form [formGroup]="authForm" (ngSubmit)="submitAuth()" class="form-stack">
+        @if (registerMode()) {
+          <mat-form-field appearance="outline">
+            <mat-label>Jak mamy Cię nazywać?</mat-label>
+            <input matInput formControlName="displayName" autocomplete="name" />
+            @if (authForm.controls.displayName.hasError('required')) {
+              <mat-error>Wpisz nazwę wyświetlaną.</mat-error>
+            } @else if (authForm.controls.displayName.hasError('maxlength')) {
+              <mat-error>Nazwa wyświetlana może mieć maksymalnie 60 znaków.</mat-error>
+            }
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Nazwa użytkownika</mat-label>
+            <input matInput formControlName="username" autocomplete="username" />
+            <mat-hint>3–30 znaków: litery, cyfry lub _</mat-hint>
+            @if (authForm.controls.username.hasError('required')) {
+              <mat-error>Podaj nazwę użytkownika.</mat-error>
+            } @else if (authForm.controls.username.hasError('pattern')) {
+              <mat-error>Użyj od 3 do 30 znaków: liter bez polskich znaków, cyfr lub _.</mat-error>
+            }
+          </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>Adres e-mail</mat-label>
+            <input matInput type="email" formControlName="email" autocomplete="email" />
+            @if (authForm.controls.email.hasError('required')) {
+              <mat-error>Podaj adres e-mail.</mat-error>
+            } @else if (authForm.controls.email.hasError('email')) {
+              <mat-error>Wpisz poprawny adres e-mail, np. osoba@example.com.</mat-error>
+            }
+          </mat-form-field>
+        } @else {
+          <mat-form-field appearance="outline">
+            <mat-label>Nazwa użytkownika</mat-label>
+            <input matInput formControlName="username" autocomplete="username" />
+          </mat-form-field>
+        }
+        <mat-form-field appearance="outline">
+          <mat-label>Hasło</mat-label>
+          <input
+            matInput
+            type="password"
+            formControlName="password"
+            [autocomplete]="registerMode() ? 'new-password' : 'current-password'"
+          />
+          @if (registerMode()) {
+            <mat-hint>Co najmniej 8 znaków</mat-hint>
+          }
+          @if (authForm.controls.password.hasError('required')) {
+            <mat-error>Podaj hasło.</mat-error>
+          } @else if (authForm.controls.password.hasError('minlength')) {
+            <mat-error>Hasło musi mieć co najmniej 8 znaków.</mat-error>
+          } @else if (authForm.controls.password.hasError('maxlength')) {
+            <mat-error>Hasło może mieć maksymalnie 72 znaki.</mat-error>
+          }
+        </mat-form-field>
+        @if (errorMessage()) {
+          <p class="error-message" role="alert">{{ errorMessage() }}</p>
+        }
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          [disabled]="authForm.invalid || busy()"
+        >
+          {{ busy() ? 'Chwileczkę…' : registerMode() ? 'Utwórz konto' : 'Zaloguj się' }}
+        </button>
+      </form>
+    </mat-card>
+  </main>
+} @else {
+  <mat-toolbar class="topbar" (keydown.escape)="closeMobileMenu()">
+    <a class="wordmark" href="/" aria-label="Bebok — strona główna" (click)="navigateHome($event)">
+      <span class="brand-mark small" aria-hidden="true">B</span>
+      <span>Bebok</span>
+    </a>
+    <span class="toolbar-spacer"></span>
+    <div class="notification-anchor">
+      <button
+        mat-button
+        type="button"
+        class="notification-toggle"
+        aria-controls="notification-panel"
+        [attr.aria-expanded]="notificationsOpen()"
+        [attr.aria-label]="'Powiadomienia, nieprzeczytane: ' + unreadNotifications()"
+        (click)="toggleNotifications()"
+      >
+        <span class="notification-label">Powiadomienia</span>
+        <span class="notification-bell" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path>
+          </svg>
+        </span>
+        @if (unreadNotifications()) {
+          <span class="notification-count">{{ unreadNotifications() }}</span>
+        }
+      </button>
+      @if (notificationsOpen()) {
+        <section id="notification-panel" class="notification-panel" aria-label="Powiadomienia">
+          <div class="notification-header">
+            <div class="notification-header-top">
+              <h2>Powiadomienia</h2>
+              @if (notifications().length) {
+                <button
+                  mat-button
+                  type="button"
+                  class="clear-notifications"
+                  [disabled]="clearingNotifications()"
+                  (click)="clearNotifications()"
+                >
+                  Wyczyść
+                </button>
+              }
+            </div>
+            <div class="notification-sound-controls">
+              <label>
+                <input
+                  type="checkbox"
+                  [checked]="notificationSoundEnabled()"
+                  (change)="setNotificationSoundEnabled($event)"
+                />
+                Dźwięki
+              </label>
+              <button mat-button type="button" (click)="testNotificationSound()">Testuj</button>
+              @if (pushNotifications.configured() && pushNotifications.serviceWorkerAvailable()) {
+                <button
+                  mat-button
+                  type="button"
+                  class="push-notification-toggle"
+                  [class.push-enable]="!pushNotifications.enabled()"
+                  [disabled]="
+                    pushNotifications.busy() || pushNotifications.permission() === 'denied'
+                  "
+                  (click)="togglePushNotifications()"
+                >
+                  {{
+                    pushNotifications.busy()
+                      ? pushNotifications.enabled()
+                        ? 'Wyłączanie…'
+                        : 'Włączanie…'
+                      : pushNotifications.enabled()
+                        ? 'Wyłącz push'
+                        : 'Włącz push'
+                  }}
+                </button>
+              }
+            </div>
+            <div class="push-notification-controls">
+              <p aria-live="polite">{{ pushNotifications.status() }}</p>
+              @if (pushNotifications.configured() && pushNotifications.serviceWorkerAvailable()) {
+                <p class="push-notification-hint">
+                  Powiadomienia pojawią się po nowej wiadomości; tę opcję włącz osobno na każdym
+                  urządzeniu.
+                </p>
+              }
+            </div>
+          </div>
+          @for (notification of notifications(); track notification.id) {
+            <button
+              type="button"
+              class="notification-item"
+              [class.unread]="!notification.read"
+              (click)="openNotification(notification)"
+            >
+              <span class="notification-copy">
+                <strong class="notification-title">{{ notificationTitle(notification) }}</strong>
+                <span class="notification-summary">{{ notificationSummary(notification) }}</span>
+                <time>{{ notification.createdAt | date: 'short' }}</time>
+              </span>
+              @if (!notification.read) {
+                <span class="unread-dot" aria-label="Nieprzeczytane"></span>
+              }
+            </button>
+          } @empty {
+            <p class="notification-empty">Na razie nie masz powiadomień.</p>
+          }
+        </section>
+      }
+    </div>
+    <button
+      mat-icon-button
+      type="button"
+      class="mobile-menu-toggle"
+      [attr.aria-expanded]="mobileMenuOpen()"
+      [attr.aria-controls]="'mobile-menu'"
+      [attr.aria-label]="mobileMenuOpen() ? 'Zamknij menu' : 'Otwórz menu'"
+      (click)="toggleMobileMenu()"
+    >
+      <span class="menu-icon" [class.open]="mobileMenuOpen()" aria-hidden="true">
+        <span></span>
+        <span></span>
+        <span></span>
+      </span>
+    </button>
+    <div id="mobile-menu" class="mobile-menu" [class.open]="mobileMenuOpen()">
+      <nav class="main-nav" aria-label="Główna nawigacja">
+        <button
+          mat-button
+          [class.active]="activePanel() === 'home'"
+          (click)="setActivePanel('home')"
+        >
+          Aktualności
+        </button>
+        <button
+          mat-button
+          [class.active]="activePanel() === 'chat'"
+          (click)="setActivePanel('chat')"
+        >
+          Wiadomości
+        </button>
+        <button
+          mat-button
+          [class.active]="activePanel() === 'people'"
+          (click)="setActivePanel('people')"
+        >
+          Znajomi
+        </button>
+        <button
+          mat-button
+          [class.active]="activePanel() === 'settings'"
+          (click)="setActivePanel('settings')"
+        >
+          Ustawienia
+        </button>
+        @if (auth.currentUser()?.admin) {
+          <button
+            mat-button
+            [class.active]="activePanel() === 'admin'"
+            (click)="setActivePanel('admin')"
+          >
+            Administracja
+          </button>
+        }
+      </nav>
+      <button
+        mat-button
+        class="user-chip"
+        [attr.aria-label]="'Otwórz profil: ' + auth.currentUser()?.displayName"
+        [class.active]="activePanel() === 'profile' && !viewedProfile()"
+        (click)="setActivePanel('profile')"
+      >
+        {{ auth.currentUser()?.displayName }}
+      </button>
+      <button mat-button type="button" (click)="logout()">Wyloguj</button>
+    </div>
+  </mat-toolbar>
+
+  @if (errorMessage()) {
+    <div class="notice error-notice" role="alert">{{ errorMessage() }}</div>
+  }
+  @if (successMessage()) {
+    <div class="notice success-notice" role="status">{{ successMessage() }}</div>
+  }
+
+  <main class="workspace" [class.chat-workspace]="activePanel() === 'chat'">
+    <ng-template #postInteractions let-post>
+      <div
+        class="post-like-count-wrap"
+        (mouseenter)="showPostLikersTooltip(post.id)"
+        (mouseleave)="hidePostLikersTooltip(post.id)"
+        (focusin)="showPostLikersTooltip(post.id)"
+        (focusout)="hidePostLikersTooltip(post.id)"
+      >
+        <p
+          class="post-like-count"
+          tabindex="0"
+          [attr.aria-describedby]="
+            activePostLikerTooltipId() === post.id ? 'post-likers-tooltip-' + post.id : null
+          "
+        >
+          Polubienia: {{ post.likeCount }}
+        </p>
+        @if (activePostLikerTooltipId() === post.id) {
+          <div class="post-likers-tooltip" [id]="'post-likers-tooltip-' + post.id" role="tooltip">
+            {{ postLikeTooltip(post.id) }}
+          </div>
+        }
+      </div>
+      <div class="post-interactions">
+        <button
+          mat-button
+          type="button"
+          [class.liked]="post.likedByCurrentUser"
+          [disabled]="pendingPostLikeIds().has(post.id)"
+          (click)="togglePostLike(post)"
+        >
+          {{ post.likedByCurrentUser ? 'Lubię to' : 'Polub' }}
+        </button>
+        <button
+          mat-button
+          type="button"
+          [attr.aria-expanded]="isPostCommentsExpanded(post.id)"
+          [attr.aria-controls]="'post-comments-' + post.id"
+          (click)="togglePostComments(post)"
+        >
+          Komentarze <span>{{ post.commentCount }}</span>
+        </button>
+      </div>
+      @if (isPostCommentsExpanded(post.id)) {
+        <section class="post-comments" [id]="'post-comments-' + post.id">
+          @if (postCommentsLoading().has(post.id)) {
+            <p class="muted" role="status">Wczytuję komentarze…</p>
+          } @else {
+            @for (comment of postComments()[post.id] ?? []; track comment.id) {
+              <article class="post-comment">
+                <app-profile-avatar
+                  [displayName]="comment.author.displayName"
+                  [photoUrl]="comment.author.photoUrl"
+                />
+                <div class="post-comment-copy">
+                  <header>
+                    <strong>{{ comment.author.displayName }}</strong>
+                    <span class="muted">
+                      @{{ comment.author.username }} ·
+                      {{ comment.createdAt | date: 'short' }}
+                    </span>
+                  </header>
+                  <p>{{ comment.content }}</p>
+                  <div class="post-comment-interactions">
+                    <span class="post-comment-like-count">
+                      Polubienia: {{ comment.likeCount }}
+                    </span>
+                    <button
+                      mat-button
+                      type="button"
+                      [class.liked]="comment.likedByCurrentUser"
+                      [attr.aria-pressed]="comment.likedByCurrentUser"
+                      [disabled]="pendingPostCommentLikeIds().has(comment.id)"
+                      (click)="togglePostCommentLike(post.id, comment)"
+                    >
+                      {{ comment.likedByCurrentUser ? 'Lubię to' : 'Polub' }}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            } @empty {
+              <p class="muted">Nie ma jeszcze komentarzy.</p>
+            }
+          }
+          @if (postCommentsHasMore()[post.id]) {
+            <button
+              mat-button
+              type="button"
+              [disabled]="postCommentsLoading().has(post.id)"
+              (click)="loadMorePostComments(post)"
+            >
+              Wczytaj starsze komentarze
+            </button>
+          }
+          <form class="post-comment-form" (submit)="submitPostComment(post, $event)">
+            <textarea
+              [value]="postCommentDraft(post.id)"
+              (input)="updatePostCommentDraft(post.id, $event)"
+              maxlength="1000"
+              rows="2"
+              [attr.aria-label]="'Komentarz do wpisu ' + post.author.displayName"
+              placeholder="Napisz komentarz..."
+              required
+            ></textarea>
+            <button
+              mat-flat-button
+              color="primary"
+              type="submit"
+              [disabled]="!postCommentDraft(post.id).trim() || postingCommentIds().has(post.id)"
+            >
+              {{ postingCommentIds().has(post.id) ? 'Dodawanie…' : 'Dodaj komentarz' }}
+            </button>
+          </form>
+        </section>
+      }
+    </ng-template>
+    @if (activePanel() === 'home') {
+      <section class="feed-page">
+        <header class="section-heading">
+          <p class="eyebrow">Bebok</p>
+          <h1>Aktualności</h1>
+          <p class="muted">Zobacz, co nowego u Ciebie i Twoich znajomych.</p>
+        </header>
+
+        <mat-card class="content-card post-composer-card">
+          <h2>{{ editingPost() ? 'Edytuj wpis' : 'Co u Ciebie?' }}</h2>
+          <form [formGroup]="postForm" (ngSubmit)="submitPost()" class="post-composer">
+            <mat-form-field appearance="outline">
+              <mat-label>Napisz coś...</mat-label>
+              <textarea matInput formControlName="content" maxlength="2000" rows="4"></textarea>
+              <mat-hint align="end">{{ postContent.value.length }}/2000</mat-hint>
+            </mat-form-field>
+            @if (selectedPostImage(); as image) {
+              <div class="selected-post-image">
+                <span>{{ image.name }}</span>
+                <button mat-button type="button" (click)="clearSelectedPostImage()">
+                  Usuń wybrane zdjęcie
+                </button>
+              </div>
+            } @else if (editingPost()?.imageUrl && !removeExistingPostImage()) {
+              <label class="remove-post-image">
+                <input type="checkbox" (change)="toggleRemoveExistingPostImage($event)" />
+                Usuń obecne zdjęcie
+              </label>
+            }
+            <input
+              id="post-image"
+              class="visually-hidden"
+              type="file"
+              accept="image/png,image/jpeg"
+              (change)="selectPostImage($event)"
+            />
+            <div class="post-composer-actions">
+              <label
+                class="photo-upload"
+                for="post-image"
+                title="JPG/PNG do 20 MB; zdjęcie zostanie skompresowane przed wysłaniem"
+              >
+                Dodaj zdjęcie
+              </label>
+              @if (editingPost()) {
+                <button mat-button type="button" (click)="cancelPostEdit()">Anuluj</button>
+              }
+              <button
+                mat-flat-button
+                color="primary"
+                type="submit"
+                [disabled]="savingPost() || postContent.invalid"
+              >
+                {{ savingPost() ? 'Zapisywanie…' : editingPost() ? 'Zapisz zmiany' : 'Opublikuj' }}
+              </button>
+            </div>
+          </form>
+        </mat-card>
+
+        <section class="post-list" aria-label="Wpisy znajomych">
+          @for (post of feedPosts(); track post.id) {
+            <article class="post-card">
+              <header class="post-header">
+                <button type="button" class="post-author" (click)="openUserProfile(post.author)">
+                  <app-profile-avatar
+                    [displayName]="post.author.displayName"
+                    [photoUrl]="post.author.photoUrl"
+                  />
+                  <span>
+                    <strong>{{ post.author.displayName }}</strong>
+                    <span class="muted">@{{ post.author.username }}</span>
+                  </span>
+                </button>
+                <div class="post-meta">
+                  <time [attr.datetime]="post.createdAt">{{
+                    post.createdAt | date: 'medium'
+                  }}</time>
+                  @if (post.updatedAt !== post.createdAt) {
+                    <span class="muted">Edytowano</span>
+                  }
+                  @if (post.author.id === auth.currentUser()?.id) {
+                    <div class="post-actions">
+                      <button mat-button type="button" (click)="startEditPost(post)">Edytuj</button>
+                      <button mat-button type="button" (click)="deletePost(post)">Usuń</button>
+                    </div>
+                  }
+                </div>
+              </header>
+              @if (post.content) {
+                <p class="post-content">{{ post.content }}</p>
+              }
+              @if (post.imageUrl) {
+                <img
+                  class="post-image"
+                  [src]="post.imageUrl"
+                  [alt]="'Zdjęcie dodane przez ' + post.author.displayName"
+                />
+              }
+              <ng-container
+                [ngTemplateOutlet]="postInteractions"
+                [ngTemplateOutletContext]="{ $implicit: post }"
+              ></ng-container>
+            </article>
+          } @empty {
+            <mat-card class="content-card post-empty">
+              <h2>Tu na razie spokojnie</h2>
+              <p class="muted">
+                Opublikuj pierwszy wpis albo dodaj znajomych, by zobaczyć ich aktualności.
+              </p>
+            </mat-card>
+          }
+        </section>
+      </section>
+    } @else if (activePanel() === 'profile') {
+      @if (viewedProfile(); as profile) {
+        <section class="profile-page">
+          <header class="section-heading">
+            <p class="eyebrow">Profil znajomego</p>
+            <h1>{{ profile.displayName }}</h1>
+            <p class="muted">@{{ profile.username }}</p>
+            <button mat-button type="button" (click)="setActivePanel('chat')">
+              Wróć do rozmowy
+            </button>
+          </header>
+          <mat-card class="profile-card">
+            <div class="profile-photo-wrap public-profile-photo-wrap">
+              @if (profile.photoUrl; as photoUrl) {
+                <img
+                  class="profile-photo"
+                  [src]="photoUrl"
+                  [alt]="'Zdjęcie profilowe: ' + profile.displayName"
+                />
+              } @else {
+                <div class="profile-placeholder" aria-hidden="true">
+                  {{ profile.displayName.charAt(0) }}
+                </div>
+              }
+            </div>
+            <div class="public-profile-details">
+              <p class="public-profile-presence" [class.presence-offline]="!profile.online">
+                <span
+                  class="presence-dot"
+                  [class.online]="profile.online"
+                  [class.available]="profile.online && profile.availability === 'AVAILABLE'"
+                  [class.busy]="profile.online && profile.availability === 'BUSY'"
+                  [class.away]="profile.online && profile.availability === 'AFK'"
+                ></span>
+                {{ profilePresenceLabel(profile) }}
+              </p>
+              @if (profile.online && profile.customStatus) {
+                <p class="friend-status-message">{{ profile.customStatus }}</p>
+              }
+              <h2>O mnie</h2>
+              <p>{{ profile.bio || 'Ta osoba nie dodała jeszcze opisu.' }}</p>
+            </div>
+          </mat-card>
+          <section class="profile-posts">
+            <h2>Wpisy {{ profile.displayName }}</h2>
+            @for (post of profilePosts(); track post.id) {
+              <article class="post-card">
+                <header class="post-header">
+                  <span class="post-author">
+                    <app-profile-avatar
+                      [displayName]="profile.displayName"
+                      [photoUrl]="profile.photoUrl"
+                    />
+                    <span>
+                      <strong>{{ profile.displayName }}</strong>
+                      <span class="muted">@{{ profile.username }}</span>
+                    </span>
+                  </span>
+                  <time [attr.datetime]="post.createdAt">{{
+                    post.createdAt | date: 'medium'
+                  }}</time>
+                </header>
+                @if (post.content) {
+                  <p class="post-content">{{ post.content }}</p>
+                }
+                @if (post.imageUrl) {
+                  <img
+                    class="post-image"
+                    [src]="post.imageUrl"
+                    [alt]="'Zdjęcie dodane przez ' + profile.displayName"
+                  />
+                }
+                <ng-container
+                  [ngTemplateOutlet]="postInteractions"
+                  [ngTemplateOutletContext]="{ $implicit: post }"
+                ></ng-container>
+              </article>
+            } @empty {
+              <p class="muted">Ta osoba nie opublikowała jeszcze wpisów.</p>
+            }
+          </section>
+        </section>
+      } @else {
+        <section class="profile-page">
+          <mat-card class="profile-overview-card">
+            <div class="profile-overview-header">
+              <div class="profile-overview-identity">
+                @if (auth.currentUser()?.photoUrl; as photoUrl) {
+                  <img
+                    class="profile-photo profile-overview-photo"
+                    [src]="photoUrl"
+                    alt="Twoje zdjęcie profilowe"
+                  />
+                } @else {
+                  <div class="profile-placeholder profile-overview-placeholder" aria-hidden="true">
+                    {{ auth.currentUser()?.displayName?.charAt(0) }}
+                  </div>
+                }
+                <div class="profile-overview-copy">
+                  <p class="eyebrow">Twój profil</p>
+                  <h1>{{ auth.currentUser()?.displayName }}</h1>
+                  <p class="muted">@{{ auth.currentUser()?.username }}</p>
+                </div>
+              </div>
+              <div class="profile-overview-actions">
+                <button
+                  mat-stroked-button
+                  type="button"
+                  class="edit-profile-button"
+                  aria-controls="profile-editor"
+                  [attr.aria-expanded]="profileEditorOpen()"
+                  (click)="toggleProfileEditor()"
+                >
+                  Edytuj informacje
+                </button>
+                <button
+                  mat-stroked-button
+                  type="button"
+                  aria-controls="status-editor"
+                  [attr.aria-expanded]="statusEditorOpen()"
+                  (click)="toggleStatusEditor()"
+                >
+                  Edytuj status
+                </button>
+                <label
+                  class="photo-upload"
+                  for="profile-photo"
+                  title="JPG/PNG do 20 MB; zdjęcie zostanie skompresowane przed wysłaniem"
+                >
+                  Zmień zdjęcie
+                </label>
+                <input
+                  id="profile-photo"
+                  class="visually-hidden"
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  (change)="uploadPhoto($event)"
+                />
+              </div>
+            </div>
+            <div class="profile-summary-grid">
+              <section class="profile-summary-item">
+                <h2>O mnie</h2>
+                <p>{{ auth.currentUser()?.bio || 'Dodaj krótki opis o sobie.' }}</p>
+              </section>
+              <section class="profile-summary-item">
+                <h2>Status</h2>
+                <p>{{ presenceLabel(auth.currentUser()?.availability ?? 'AVAILABLE') }}</p>
+                @if (auth.currentUser()?.customStatus; as customStatus) {
+                  <p class="profile-custom-status">💬 {{ customStatus }}</p>
+                } @else {
+                  <p class="muted">Nie ustawiono krótkiego statusu.</p>
+                }
+              </section>
+            </div>
+            @if (profileEditorOpen()) {
+              <div id="profile-editor" class="profile-editor">
+                <h2>Edytuj informacje</h2>
+                <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="profile-form">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Nazwa wyświetlana</mat-label>
+                    <input matInput formControlName="displayName" maxlength="60" />
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>O mnie</mat-label>
+                    <textarea matInput formControlName="bio" maxlength="500" rows="3"></textarea>
+                    <mat-hint align="end">{{ profileForm.controls.bio.value.length }}/500</mat-hint>
+                  </mat-form-field>
+                  <div class="profile-editor-actions">
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      type="submit"
+                      [disabled]="profileForm.invalid || busy()"
+                    >
+                      Zapisz
+                    </button>
+                    <button mat-button type="button" (click)="closeProfileEditor()">Anuluj</button>
+                  </div>
+                </form>
+              </div>
+            }
+            @if (statusEditorOpen()) {
+              <div id="status-editor" class="profile-editor">
+                <h2>Edytuj status</h2>
+                <p class="muted">Dostępność niewidoczna będzie pokazywana innym jako offline.</p>
+                <form [formGroup]="statusForm" (ngSubmit)="saveStatus()" class="status-form">
+                  <mat-form-field appearance="outline">
+                    <mat-label>Dostępność</mat-label>
+                    <select matNativeControl formControlName="availability">
+                      @for (option of availabilityOptions; track option.value) {
+                        <option [value]="option.value">{{ option.label }}</option>
+                      }
+                    </select>
+                  </mat-form-field>
+                  <mat-form-field appearance="outline">
+                    <mat-label>Krótki status</mat-label>
+                    <input matInput formControlName="customStatus" maxlength="30" />
+                    <mat-hint align="end">
+                      {{ (statusForm.controls.customStatus.value ?? '').length }}/30
+                    </mat-hint>
+                  </mat-form-field>
+                  <div class="profile-editor-actions">
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      type="submit"
+                      [disabled]="statusForm.invalid || busy()"
+                    >
+                      Zapisz
+                    </button>
+                    <button mat-button type="button" (click)="closeStatusEditor()">Anuluj</button>
+                  </div>
+                </form>
+              </div>
+            }
+          </mat-card>
+          <section class="profile-posts">
+            <h2>Twoje wpisy</h2>
+            @for (post of profilePosts(); track post.id) {
+              <article class="post-card">
+                <header class="post-header">
+                  <span class="post-author">
+                    <app-profile-avatar
+                      [displayName]="auth.currentUser()?.displayName ?? ''"
+                      [photoUrl]="auth.currentUser()?.photoUrl ?? null"
+                    />
+                    <span>
+                      <strong>{{ auth.currentUser()?.displayName }}</strong>
+                      <span class="muted">@{{ auth.currentUser()?.username }}</span>
+                    </span>
+                  </span>
+                  <div class="post-meta">
+                    <time [attr.datetime]="post.createdAt">{{
+                      post.createdAt | date: 'medium'
+                    }}</time>
+                    @if (post.updatedAt !== post.createdAt) {
+                      <span class="muted">Edytowano</span>
+                    }
+                    <div class="post-actions">
+                      <button mat-button type="button" (click)="startEditPost(post)">Edytuj</button>
+                      <button mat-button type="button" (click)="deletePost(post)">Usuń</button>
+                    </div>
+                  </div>
+                </header>
+                @if (post.content) {
+                  <p class="post-content">{{ post.content }}</p>
+                }
+                @if (post.imageUrl) {
+                  <img class="post-image" [src]="post.imageUrl" alt="Zdjęcie z Twojego wpisu" />
+                }
+                <ng-container
+                  [ngTemplateOutlet]="postInteractions"
+                  [ngTemplateOutletContext]="{ $implicit: post }"
+                ></ng-container>
+              </article>
+            } @empty {
+              <p class="muted">
+                Nie masz jeszcze żadnych wpisów. Opublikuj pierwszy w Aktualnościach.
+              </p>
+            }
+          </section>
+        </section>
+      }
+    } @else if (activePanel() === 'people') {
+      <section class="people-page">
+        <header class="section-heading">
+          <p class="eyebrow">Ludzie, których znasz</p>
+          <h1>Znajomi</h1>
+          <p class="muted">Wyszukaj osoby, wyślij zaproszenie i zacznij rozmowę.</p>
+        </header>
+        <div class="people-grid">
+          <mat-card class="content-card suggestions-card">
+            <h2>
+              Proponowani znajomi <span class="count">{{ suggestions().length }}</span>
+            </h2>
+            <p class="muted suggestions-intro">
+              Najnowsze konta w Beboku — wybierz osobę i wyślij zaproszenie.
+            </p>
+            <div class="people-list">
+              @for (person of suggestions(); track person.id) {
+                <div class="person-row">
+                  <app-profile-avatar
+                    [displayName]="person.displayName"
+                    [photoUrl]="person.photoUrl"
+                  />
+                  <div class="person-copy">
+                    <strong>{{ person.displayName }}</strong>
+                    <span>@{{ person.username }}</span>
+                    <span class="presence-copy">
+                      {{ profilePresenceLabel(person) }}
+                      @if (person.online && person.customStatus) {
+                        · {{ person.customStatus }}
+                      }
+                    </span>
+                  </div>
+                  <button mat-stroked-button type="button" (click)="invite(person)">Dodaj</button>
+                </div>
+              } @empty {
+                <p class="muted empty-copy">
+                  Na razie nie ma nowych osób do pokazania. Wróć tu później.
+                </p>
+              }
+            </div>
+          </mat-card>
+
+          <mat-card class="content-card">
+            <h2>Dodaj znajomego</h2>
+            <form [formGroup]="searchForm" (ngSubmit)="searchUsers()" class="search-row">
+              <mat-form-field appearance="outline">
+                <mat-label>Nazwa lub imię</mat-label>
+                <input matInput formControlName="query" />
+              </mat-form-field>
+              <button mat-flat-button color="primary" type="submit">Szukaj</button>
+            </form>
+            <div class="people-list">
+              @for (person of searchResults(); track person.id) {
+                <div class="person-row">
+                  <app-profile-avatar
+                    [displayName]="person.displayName"
+                    [photoUrl]="person.photoUrl"
+                  />
+                  <div class="person-copy">
+                    <strong>{{ person.displayName }}</strong>
+                    <span>@{{ person.username }}</span>
+                    <span class="presence-copy">
+                      {{ profilePresenceLabel(person) }}
+                      @if (person.online && person.customStatus) {
+                        · {{ person.customStatus }}
+                      }
+                    </span>
+                  </div>
+                  <button mat-stroked-button type="button" (click)="invite(person)">Dodaj</button>
+                </div>
+              } @empty {
+                <p class="muted empty-copy">Wpisz nazwę, aby znaleźć znajomych.</p>
+              }
+            </div>
+          </mat-card>
+
+          <mat-card class="content-card">
+            <h2>Zaproszenia</h2>
+            <div class="people-list">
+              @for (request of requests(); track request.id) {
+                <div class="person-row">
+                  <app-profile-avatar
+                    [displayName]="request.user.displayName"
+                    [photoUrl]="request.user.photoUrl"
+                  />
+                  <div class="person-copy">
+                    <strong>{{ request.user.displayName }}</strong>
+                    <span>{{
+                      request.direction === 'INCOMING'
+                        ? 'Chce Cię dodać do znajomych'
+                        : 'Wysłano zaproszenie'
+                    }}</span>
+                    <span class="presence-copy">
+                      {{ profilePresenceLabel(request.user) }}
+                      @if (request.user.online && request.user.customStatus) {
+                        · {{ request.user.customStatus }}
+                      }
+                    </span>
+                  </div>
+                  @if (request.direction === 'INCOMING') {
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      type="button"
+                      (click)="respond(request, true)"
+                    >
+                      Akceptuj
+                    </button>
+                    <button mat-button type="button" (click)="respond(request, false)">
+                      Odrzuć
+                    </button>
+                  }
+                </div>
+              } @empty {
+                <p class="muted empty-copy">Nie masz oczekujących zaproszeń.</p>
+              }
+            </div>
+          </mat-card>
+
+          <mat-card class="content-card friends-card">
+            <h2>
+              Twoi znajomi <span class="count">{{ friends().length }}</span>
+            </h2>
+            <div class="people-list">
+              @for (friend of sortedFriends(); track friend.id) {
+                <div class="person-row">
+                  <app-profile-avatar
+                    [displayName]="friend.displayName"
+                    [photoUrl]="friend.photoUrl"
+                  />
+                  <div class="person-copy">
+                    <strong>{{ friend.displayName }}</strong>
+                    <span>@{{ friend.username }}</span>
+                    <span class="presence-copy" [class.presence-offline]="!friend.online">
+                      <span
+                        class="presence-dot"
+                        [class.online]="friend.online"
+                        [class.available]="friend.online && friend.availability === 'AVAILABLE'"
+                        [class.busy]="friend.online && friend.availability === 'BUSY'"
+                        [class.away]="friend.online && friend.availability === 'AFK'"
+                        aria-hidden="true"
+                      ></span>
+                      {{ profilePresenceLabel(friend) }}
+                      @if (friend.online && friend.customStatus) {
+                        · {{ friend.customStatus }}
+                      }
+                    </span>
+                  </div>
+                  <button mat-stroked-button type="button" (click)="openConversation(friend)">
+                    Napisz
+                  </button>
+                </div>
+              } @empty {
+                <p class="muted empty-copy">
+                  Gdy zaakceptujesz zaproszenie, znajomi pojawią się tutaj.
+                </p>
+              }
+            </div>
+          </mat-card>
+        </div>
+      </section>
+    } @else if (activePanel() === 'settings') {
+      <section class="settings-page">
+        <header class="section-heading">
+          <p class="eyebrow">Twoje preferencje</p>
+          <h1>Ustawienia</h1>
+          <p class="muted">Dostosuj wygląd Beboka do siebie.</p>
+        </header>
+        <mat-card class="content-card theme-settings-card">
+          <h2>Motyw</h2>
+          <p class="muted">
+            Wybierz jasny lub ciemny wygląd. Ustawienie zapisuje się dla tego konta.
+          </p>
+          <div class="theme-options" role="group" aria-label="Wybór motywu">
+            <button
+              type="button"
+              class="theme-option"
+              [class.selected]="theme() === 'light'"
+              [attr.aria-pressed]="theme() === 'light'"
+              (click)="setTheme('light')"
+            >
+              <span class="theme-preview theme-preview-light" aria-hidden="true">
+                <span class="theme-preview-top"></span>
+                <span class="theme-preview-lines"></span>
+                <span class="theme-preview-accent"></span>
+              </span>
+              <strong>Jasny</strong>
+              <span class="muted">Jasne tło, fiolet i limonkowe akcenty</span>
+            </button>
+            <button
+              type="button"
+              class="theme-option"
+              [class.selected]="theme() === 'dark'"
+              [attr.aria-pressed]="theme() === 'dark'"
+              (click)="setTheme('dark')"
+            >
+              <span class="theme-preview theme-preview-dark" aria-hidden="true">
+                <span class="theme-preview-top"></span>
+                <span class="theme-preview-lines"></span>
+                <span class="theme-preview-accent"></span>
+              </span>
+              <strong>Ciemny</strong>
+              <span class="muted">Grafitowe tło z fioletowymi i limonkowymi akcentami</span>
+            </button>
+          </div>
+        </mat-card>
+        <mat-expansion-panel class="account-settings-panel" (opened)="loadAccountSettings()">
+          <mat-expansion-panel-header>
+            <mat-panel-title>Dane konta</mat-panel-title>
+            <mat-panel-description>Nazwa użytkownika i e-mail</mat-panel-description>
+          </mat-expansion-panel-header>
+          <p class="muted">
+            Zmień nazwę użytkownika lub adres e-mail. Aby zapisać zmiany, potwierdź je bieżącym
+            hasłem. Nowy adres e-mail będzie używany do logowania.
+          </p>
+          @if (accountSettingsLoading()) {
+            <p class="muted" role="status">Wczytuję dane konta…</p>
+          } @else {
+            <form
+              [formGroup]="accountForm"
+              (ngSubmit)="saveAccountSettings()"
+              class="account-settings-form"
+            >
+              <mat-form-field appearance="outline">
+                <mat-label>Nazwa użytkownika</mat-label>
+                <input matInput formControlName="username" autocomplete="username" />
+                <mat-hint>3–30 znaków: litery, cyfry lub _</mat-hint>
+                @if (accountForm.controls.username.hasError('required')) {
+                  <mat-error>Podaj nazwę użytkownika.</mat-error>
+                } @else if (accountForm.controls.username.hasError('pattern')) {
+                  <mat-error>
+                    Użyj od 3 do 30 znaków: liter bez polskich znaków, cyfr lub _.
+                  </mat-error>
+                }
+              </mat-form-field>
+              <mat-form-field appearance="outline">
+                <mat-label>Adres e-mail</mat-label>
+                <input matInput type="email" formControlName="email" autocomplete="email" />
+                @if (accountForm.controls.email.hasError('required')) {
+                  <mat-error>Podaj adres e-mail.</mat-error>
+                } @else if (accountForm.controls.email.hasError('email')) {
+                  <mat-error>Wpisz poprawny adres e-mail.</mat-error>
+                } @else if (accountForm.controls.email.hasError('maxlength')) {
+                  <mat-error>Adres e-mail może mieć maksymalnie 254 znaki.</mat-error>
+                }
+              </mat-form-field>
+              <mat-form-field appearance="outline" class="account-settings-full-width">
+                <mat-label>Bieżące hasło</mat-label>
+                <input
+                  matInput
+                  type="password"
+                  formControlName="currentPassword"
+                  autocomplete="current-password"
+                />
+                @if (accountForm.controls.currentPassword.hasError('required')) {
+                  <mat-error>Podaj bieżące hasło, aby potwierdzić zmianę.</mat-error>
+                }
+              </mat-form-field>
+              <button
+                mat-flat-button
+                color="primary"
+                type="submit"
+                [disabled]="accountSettingsLoading() || accountForm.invalid || busy()"
+              >
+                Zapisz dane konta
+              </button>
+            </form>
+          }
+        </mat-expansion-panel>
+        <mat-expansion-panel class="account-settings-panel">
+          <mat-expansion-panel-header>
+            <mat-panel-title>Zmiana hasła</mat-panel-title>
+            <mat-panel-description>Zaktualizuj hasło logowania</mat-panel-description>
+          </mat-expansion-panel-header>
+          <p class="muted">Wybierz nowe hasło i potwierdź zmianę bieżącym hasłem.</p>
+          <form
+            [formGroup]="passwordForm"
+            (ngSubmit)="savePassword()"
+            class="password-settings-form"
+          >
+            <mat-form-field appearance="outline">
+              <mat-label>Bieżące hasło</mat-label>
+              <input
+                matInput
+                type="password"
+                formControlName="currentPassword"
+                autocomplete="current-password"
+              />
+              @if (passwordForm.controls.currentPassword.hasError('required')) {
+                <mat-error>Podaj bieżące hasło.</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Nowe hasło</mat-label>
+              <input
+                matInput
+                type="password"
+                formControlName="newPassword"
+                autocomplete="new-password"
+              />
+              <mat-hint>Co najmniej 8 znaków</mat-hint>
+              @if (passwordForm.controls.newPassword.hasError('required')) {
+                <mat-error>Podaj nowe hasło.</mat-error>
+              } @else if (passwordForm.controls.newPassword.hasError('minlength')) {
+                <mat-error>Hasło musi mieć co najmniej 8 znaków.</mat-error>
+              } @else if (passwordForm.controls.newPassword.hasError('maxlength')) {
+                <mat-error>Hasło może mieć maksymalnie 72 znaki.</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Powtórz nowe hasło</mat-label>
+              <input
+                matInput
+                type="password"
+                formControlName="confirmation"
+                autocomplete="new-password"
+              />
+              @if (passwordForm.controls.confirmation.hasError('required')) {
+                <mat-error>Powtórz nowe hasło.</mat-error>
+              } @else if (
+                passwordForm.hasError('passwordMismatch') &&
+                passwordForm.controls.confirmation.touched
+              ) {
+                <mat-error>Hasła nie są takie same.</mat-error>
+              }
+            </mat-form-field>
+            <button
+              mat-flat-button
+              color="primary"
+              type="submit"
+              [disabled]="passwordForm.invalid || busy()"
+            >
+              Zmień hasło
+            </button>
+          </form>
+        </mat-expansion-panel>
+      </section>
+    } @else if (activePanel() === 'admin' && auth.currentUser()?.admin) {
+      <section class="admin-page">
+        <header class="section-heading">
+          <p class="eyebrow">Moderacja</p>
+          <h1>Panel administratora</h1>
+          <p class="muted">Przeglądaj użytkowników i moderuj wpisy.</p>
+        </header>
+
+        <div class="admin-tabs" role="group" aria-label="Sekcje panelu administratora">
+          <button
+            mat-stroked-button
+            type="button"
+            [class.active]="adminTab() === 'users'"
+            (click)="adminTab.set('users')"
+          >
+            Użytkownicy ({{ adminUsers().length }})
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            [class.active]="adminTab() === 'posts'"
+            (click)="adminTab.set('posts')"
+          >
+            Wpisy ({{ adminPosts().length }})
+          </button>
+        </div>
+
+        @if (adminLoading()) {
+          <mat-card class="content-card admin-empty" role="status">Wczytuję dane…</mat-card>
+        } @else if (adminTab() === 'users') {
+          <mat-card class="content-card admin-list">
+            <h2>Wszyscy użytkownicy</h2>
+            @for (user of adminUsers(); track user.id) {
+              <article class="admin-row">
+                <div class="admin-user-copy">
+                  <strong>{{ user.displayName }}</strong>
+                  <span>@{{ user.username }} · ID {{ user.id }}</span>
+                  <span>{{ user.createdAt | date: 'mediumDate' }}</span>
+                </div>
+                @if (user.role === 'ADMIN') {
+                  <span class="admin-role-badge">Administrator</span>
+                } @else {
+                  <button
+                    mat-button
+                    type="button"
+                    class="admin-delete-button"
+                    [disabled]="adminMutationPending()"
+                    (click)="deleteAdminUser(user)"
+                  >
+                    Usuń konto
+                  </button>
+                }
+              </article>
+            } @empty {
+              <p class="muted admin-empty">Brak użytkowników.</p>
+            }
+          </mat-card>
+        } @else {
+          <section class="admin-post-list" aria-label="Wszystkie wpisy">
+            @for (post of adminPosts(); track post.id) {
+              <article class="post-card admin-post-card">
+                <header class="post-header">
+                  <div class="admin-post-author">
+                    <strong>{{ post.author.displayName }}</strong>
+                    <span class="muted">@{{ post.author.username }}</span>
+                  </div>
+                  <div class="post-meta">
+                    <time [attr.datetime]="post.createdAt">{{
+                      post.createdAt | date: 'medium'
+                    }}</time>
+                    <button
+                      mat-button
+                      type="button"
+                      class="admin-delete-button"
+                      [disabled]="adminMutationPending()"
+                      (click)="deleteAdminPost(post)"
+                    >
+                      Usuń wpis
+                    </button>
+                  </div>
+                </header>
+                @if (post.content) {
+                  <p class="post-content">{{ post.content }}</p>
+                }
+                @if (post.imageUrl) {
+                  <img
+                    class="post-image"
+                    [src]="post.imageUrl"
+                    [alt]="'Zdjęcie dodane przez ' + post.author.displayName"
+                  />
+                }
+              </article>
+            } @empty {
+              <mat-card class="content-card admin-empty">
+                <p class="muted">Brak wpisów do moderacji.</p>
+              </mat-card>
+            }
+          </section>
+        }
+      </section>
+    } @else {
+      <section class="chat-layout" aria-label="Wiadomości">
+        <aside class="conversation-panel" [class.group-creation-active]="groupCreationOpen()">
+          <div class="conversation-heading">
+            <p class="eyebrow">Twoje rozmowy</p>
+            <h1>Wiadomości</h1>
+            <button
+              class="new-group-button"
+              mat-stroked-button
+              type="button"
+              (click)="toggleGroupCreation()"
+            >
+              {{ groupCreationOpen() ? 'Anuluj' : 'Nowa grupa' }}
+            </button>
+          </div>
+          @if (groupCreationOpen()) {
+            <form class="group-creation-form" (submit)="onGroupFormSubmit($event)">
+              @if (friends().length < 2) {
+                <p class="group-minimum-message">
+                  Do utworzenia grupy potrzebujesz co najmniej dwóch zaakceptowanych znajomych.
+                </p>
+              }
+              <mat-form-field appearance="outline">
+                <mat-label>Nazwa grupy (opcjonalnie)</mat-label>
+                <input matInput [formControl]="groupName" maxlength="60" />
+              </mat-form-field>
+              <fieldset>
+                <legend>Wybierz co najmniej dwie osoby</legend>
+                @for (friend of friends(); track friend.id) {
+                  <label>
+                    <input
+                      type="checkbox"
+                      [checked]="selectedGroupMemberIds().has(friend.id)"
+                      (change)="toggleGroupMember(friend.id)"
+                    />
+                    {{ friend.displayName }}
+                  </label>
+                }
+              </fieldset>
+              <button
+                mat-flat-button
+                color="primary"
+                type="submit"
+                [disabled]="selectedGroupMemberIds().size < 2"
+              >
+                Utwórz grupę
+              </button>
+            </form>
+          }
+          <div class="conversation-list">
+            @for (conversation of conversations(); track conversation.id) {
+              <button
+                class="conversation-item"
+                type="button"
+                [class.selected]="selectedConversation()?.id === conversation.id"
+                (click)="selectConversation(conversation)"
+              >
+                @if (conversation.group) {
+                  <app-profile-avatar
+                    [displayName]="conversationTitle(conversation)"
+                    [photoUrl]="null"
+                  />
+                } @else if (conversation.friend; as friend) {
+                  <app-profile-avatar
+                    [displayName]="friend.displayName"
+                    [photoUrl]="friend.photoUrl"
+                  />
+                }
+                <span class="conversation-copy">
+                  <strong>{{ conversationTitle(conversation) }}</strong>
+                  <span>
+                    {{
+                      conversation.lastMessage ||
+                        (conversation.group
+                          ? (conversation.participants?.length ?? 0) + ' osób w grupie'
+                          : 'Rozpocznij rozmowę')
+                    }}
+                  </span>
+                </span>
+              </button>
+            } @empty {
+              <div class="empty-state">
+                <span class="empty-illustration" aria-hidden="true">♡</span>
+                <p>Tu pojawią się Twoje rozmowy.</p>
+                <button
+                  mat-button
+                  color="primary"
+                  type="button"
+                  (click)="activePanel.set('people')"
+                >
+                  Znajdź znajomych
+                </button>
+              </div>
+            }
+          </div>
+        </aside>
+
+        <section class="chat-panel" aria-label="Wybrana rozmowa">
+          @if (selectedConversation(); as conversation) {
+            <header class="chat-header">
+              @if (conversation.group) {
+                <app-profile-avatar
+                  [displayName]="conversationTitle(conversation)"
+                  [photoUrl]="null"
+                />
+              } @else if (conversation.friend; as friend) {
+                <button
+                  class="chat-avatar-link"
+                  type="button"
+                  [attr.aria-label]="'Otwórz profil: ' + friend.displayName"
+                  (click)="openUserProfile(friend)"
+                >
+                  <app-profile-avatar
+                    [displayName]="friend.displayName"
+                    [photoUrl]="friend.photoUrl"
+                  />
+                </button>
+              }
+              <div class="chat-header-copy">
+                @if (conversation.group) {
+                  <div class="chat-name-row">
+                    <h2>{{ conversationTitle(conversation) }}</h2>
+                    <span class="presence-label">
+                      {{ conversation.participants?.length ?? 0 }} uczestników
+                    </span>
+                  </div>
+                  <p class="group-participants">{{ groupParticipantsLabel(conversation) }}</p>
+                } @else if (conversation.friend; as friend) {
+                  <div class="chat-name-row">
+                    <h2>
+                      <button
+                        class="chat-profile-link"
+                        type="button"
+                        (click)="openUserProfile(friend)"
+                      >
+                        {{ friend.displayName }}
+                      </button>
+                    </h2>
+                    <span class="presence-label" [class.presence-offline]="!friend.online">
+                      <span
+                        class="presence-dot"
+                        [class.online]="friend.online"
+                        [class.available]="friend.online && friend.availability === 'AVAILABLE'"
+                        [class.busy]="friend.online && friend.availability === 'BUSY'"
+                        [class.away]="friend.online && friend.availability === 'AFK'"
+                      ></span>
+                      {{ profilePresenceLabel(friend) }}
+                    </span>
+                  </div>
+                  @if (friend.online && friend.customStatus) {
+                    <p class="friend-status-message">
+                      <span aria-hidden="true">💬</span>
+                      {{ friend.customStatus }}
+                    </p>
+                  }
+                }
+                @if (realtimeError()) {
+                  <p class="connection-error" role="status">{{ realtimeError() }}</p>
+                }
+              </div>
+            </header>
+            <div
+              class="message-list"
+              #messageList
+              aria-live="polite"
+              aria-relevant="additions"
+              (scroll)="onMessageListScroll()"
+            >
+              @if (hasOlderMessages() || loadingOlderMessages()) {
+                <p class="older-messages-status" role="status">
+                  {{
+                    loadingOlderMessages()
+                      ? 'Wczytywanie starszych wiadomości…'
+                      : 'Przewiń do góry, aby wczytać starsze wiadomości'
+                  }}
+                </p>
+              }
+              @for (message of visibleMessages(); track message.id) {
+                <div
+                  class="message-row"
+                  [class.mine]="message.senderUsername === auth.currentUser()?.username"
+                >
+                  <div class="message-card">
+                    <div class="message-bubble">
+                      @if (message.imageUrl) {
+                        <img
+                          class="message-image"
+                          [src]="message.imageUrl"
+                          [alt]="'Zdjęcie od ' + message.senderUsername"
+                          (load)="onMessageContentLoaded()"
+                        />
+                      }
+                      @if (message.content) {
+                        <p>{{ message.content }}</p>
+                      }
+                      <div class="message-meta">
+                        <time [attr.datetime]="message.sentAt">{{
+                          message.sentAt | date: 'shortTime'
+                        }}</time>
+                        @if (message.senderUsername === auth.currentUser()?.username) {
+                          <span class="message-status" [title]="messageStatusLabel(message)">
+                            {{ messageStatusLabel(message) }}
+                          </span>
+                        }
+                      </div>
+                    </div>
+                    <div class="message-actions">
+                      @if (message.reactions.length) {
+                        <div class="message-reactions" aria-label="Reakcje">
+                          @for (reaction of message.reactions; track reaction.emoji) {
+                            <button
+                              class="reaction-chip"
+                              type="button"
+                              [class.selected]="
+                                reaction.usernames.includes(auth.currentUser()?.username ?? '')
+                              "
+                              [attr.aria-pressed]="
+                                reaction.usernames.includes(auth.currentUser()?.username ?? '')
+                              "
+                              [attr.aria-label]="
+                                'Reakcja ' + reaction.emoji + ', ' + reaction.usernames.length
+                              "
+                              [disabled]="pendingReactionMessageIds().has(message.id)"
+                              (click)="toggleMessageReaction(message.id, reaction.emoji)"
+                            >
+                              {{ reaction.emoji }} {{ reaction.usernames.length }}
+                            </button>
+                          }
+                        </div>
+                      }
+                      <button
+                        class="message-reaction-toggle"
+                        type="button"
+                        [attr.aria-expanded]="reactionPickerMessageId() === message.id"
+                        aria-controls="message-reaction-picker"
+                        aria-label="Dodaj reakcję"
+                        [disabled]="pendingReactionMessageIds().has(message.id)"
+                        (click)="toggleReactionPicker(message.id)"
+                      >
+                        😊
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              } @empty {
+                <div class="empty-state message-empty">
+                  <span class="empty-illustration" aria-hidden="true">✦</span>
+                  <p>
+                    {{
+                      conversation.group
+                        ? 'Rozpocznij rozmowę grupową.'
+                        : 'Powiedz cześć ' + (conversation.friend?.displayName ?? '') + '.'
+                    }}
+                  </p>
+                </div>
+              }
+            </div>
+            @if (reactionPickerMessageId(); as reactionMessageId) {
+              <div
+                id="message-reaction-picker"
+                class="message-reaction-picker"
+                role="group"
+                aria-label="Reaguj na wiadomość"
+              >
+                <span>Wybierz reakcję</span>
+                @for (emoji of messageEmojis; track emoji.value) {
+                  <button
+                    class="emoji-option"
+                    type="button"
+                    [attr.aria-label]="'Reaguj: ' + emoji.label"
+                    [title]="emoji.label"
+                    [disabled]="pendingReactionMessageIds().has(reactionMessageId)"
+                    (click)="toggleMessageReaction(reactionMessageId, emoji.value)"
+                  >
+                    {{ emoji.value }}
+                  </button>
+                }
+                <button
+                  class="close-reaction-picker"
+                  type="button"
+                  aria-label="Zamknij wybór reakcji"
+                  (click)="reactionPickerMessageId.set(null)"
+                >
+                  ×
+                </button>
+              </div>
+            }
+            @if (emojiPickerOpen()) {
+              <div
+                id="message-emoji-picker"
+                class="emoji-picker"
+                role="group"
+                aria-label="Wybierz emoji"
+              >
+                @for (emoji of messageEmojis; track emoji.value) {
+                  <button
+                    class="emoji-option"
+                    type="button"
+                    [attr.aria-label]="'Wstaw: ' + emoji.label"
+                    [title]="emoji.label"
+                    (click)="insertEmoji(emoji.value)"
+                  >
+                    {{ emoji.value }}
+                  </button>
+                }
+              </div>
+            }
+            @if (friendTyping()) {
+              <div class="typing-indicator" role="status" aria-live="polite">
+                <span class="typing-dots" aria-hidden="true">
+                  <span></span>
+                  <span></span>
+                  <span></span>
+                </span>
+                {{ typingParticipantsLabel() }}
+              </div>
+            }
+            <form
+              [formGroup]="messageForm"
+              (ngSubmit)="sendMessage()"
+              class="composer"
+              [attr.aria-busy]="sendingImage()"
+            >
+              <button
+                class="emoji-toggle"
+                mat-button
+                type="button"
+                aria-label="Wybierz emoji"
+                aria-controls="message-emoji-picker"
+                [attr.aria-expanded]="emojiPickerOpen()"
+                (click)="toggleEmojiPicker()"
+              >
+                😊
+              </button>
+              <input
+                #chatImageInput
+                class="visually-hidden"
+                type="file"
+                accept="image/png,image/jpeg"
+                aria-label="Wybierz zdjęcie do wysłania"
+                (change)="sendChatImage($event)"
+              />
+              <button
+                class="emoji-toggle chat-image-toggle"
+                mat-button
+                type="button"
+                aria-label="Wyślij zdjęcie"
+                title="Wyślij zdjęcie (JPG/PNG, maks. 20 MB przed kompresją)"
+                [disabled]="sendingImage()"
+                (click)="chatImageInput.click()"
+              >
+                📷
+              </button>
+              <mat-form-field appearance="outline">
+                <mat-label>Napisz wiadomość</mat-label>
+                <input
+                  #messageInput
+                  matInput
+                  formControlName="content"
+                  maxlength="2000"
+                  autocomplete="off"
+                  (input)="onMessageInput()"
+                />
+              </mat-form-field>
+              <button
+                mat-flat-button
+                color="primary"
+                type="submit"
+                [disabled]="messageForm.invalid || realtime.connectionState() !== 'connected'"
+              >
+                Wyślij
+              </button>
+            </form>
+          } @else {
+            <div class="empty-state chat-welcome">
+              <span class="empty-illustration" aria-hidden="true">✦</span>
+              <h2>Rozmowy, które są blisko</h2>
+              <p>Wybierz rozmowę albo zacznij czat z jednym ze znajomych.</p>
+              @if (friends().length) {
+                <div class="quick-friends">
+                  @for (friend of friends(); track friend.id) {
+                    <button mat-stroked-button type="button" (click)="openConversation(friend)">
+                      {{ friend.displayName }}
+                    </button>
+                  }
+                </div>
+              } @else {
+                <button
+                  mat-flat-button
+                  color="primary"
+                  type="button"
+                  (click)="activePanel.set('people')"
+                >
+                  Poznaj znajomych
+                </button>
+              }
+            </div>
+          }
+        </section>
+      </section>
+    }
+  </main>
+}

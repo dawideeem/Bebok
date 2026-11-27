@@ -1,0 +1,41 @@
+package com.socialapp.notifications;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class WebPushServiceTest {
+    @Test
+    void acceptsPublicVapidSubjects() {
+        assertDoesNotThrow(() -> WebPushService.validateVapidSubject("mailto:push@bebok.com"));
+        assertDoesNotThrow(() -> WebPushService.validateVapidSubject("https://bebok.com/contact"));
+    }
+
+    @Test
+    void rejectsMissingOrLocalVapidSubjects() {
+        assertThrows(IllegalStateException.class, () -> WebPushService.validateVapidSubject(""));
+        assertThrows(IllegalStateException.class,
+                () -> WebPushService.validateVapidSubject("mailto:admin@localhost"));
+        assertThrows(IllegalStateException.class,
+                () -> WebPushService.validateVapidSubject("mailto:admin@bebok.local"));
+        assertThrows(IllegalStateException.class,
+                () -> WebPushService.validateVapidSubject("http://bebok.com"));
+    }
+
+    @Test
+    void notificationClickNavigatesToTheConversationInTheExistingApp() throws Exception {
+        var objectMapper = new ObjectMapper();
+        var notification = objectMapper.readTree(
+                WebPushService.createPayload(objectMapper, "Bea", 42L)).path("notification");
+
+        assertEquals(
+                "navigateLastFocusedOrOpen",
+                notification.path("data").path("onActionClick").path("default").path("operation").asText());
+        assertEquals(
+                "/?conversationId=42",
+                notification.path("data").path("onActionClick").path("default").path("url").asText());
+    }
+}

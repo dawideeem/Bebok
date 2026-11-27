@@ -1,0 +1,1942 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { NEVER, of, Subject, throwError } from 'rxjs';
+import { vi } from 'vitest';
+import { AuthService } from './auth.service';
+import { App } from './app';
+import { ChatRealtimeService } from './chat-realtime.service';
+import { ImageCompressionService } from './image-compression.service';
+import { PushNotificationService } from './push-notification.service';
+import { SocialApiService } from './social-api.service';
+import {
+  AdminUser,
+  AppNotification,
+  ChatMessage,
+  Conversation,
+  Profile,
+  SocialPost,
+} from './social.models';
+
+describe('App', () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    document.documentElement.classList.remove('theme-dark');
+    const currentUser = signal<Profile | null>(null);
+    const auth = {
+      currentUser,
+      initialize: () => throwError(() => new HttpErrorResponse({ status: 401 })),
+      logout: () => {
+        currentUser.set(null);
+        return of(undefined);
+      },
+      getAccountSettings: () => of({ username: 'ada', email: 'ada@example.com' }),
+      updateAccountSettings: (username: string, email: string) => of({ username, email }),
+      changePassword: () => of(undefined),
+    };
+    const socialApi = {
+      getProfile: () => of({}),
+      getPosts: () => of([]),
+      getPostsForUser: () => of([]),
+      setPostLiked: () => of({}),
+      getPostLikers: () => of([]),
+      getPostComments: () => of({ comments: [], hasMore: false }),
+      addPostComment: () => of({}),
+      setPostCommentLiked: () => of({}),
+      getAdminUsers: () => of([]),
+      getAdminPosts: () => of([]),
+      deleteAdminUser: () => of(undefined),
+      deleteAdminPost: () => of(undefined),
+      createPost: () => of({}),
+      updatePost: () => of({}),
+      deletePost: () => of(undefined),
+      getFriends: () => of([]),
+      getRequests: () => of([]),
+      getSuggestions: () => of([]),
+      getConversations: () => of([]),
+      getMessages: () => of({ messages: [], hasMore: false }),
+      sendChatImage: () => of({}),
+      getNotifications: () => of([]),
+      markNotificationRead: () => of({}),
+      clearNotifications: () => of(undefined),
+      markMessagesDisplayed: () => of([]),
+      updateStatus: () => of({}),
+      toggleMessageReaction: () => of({}),
+    };
+    const realtime = {
+      messages: signal([]),
+      typingStatuses: signal([]),
+      connectionState: signal('disconnected'),
+      connect: () => undefined,
+      disconnect: async () => undefined,
+      send: () => undefined,
+      setTyping: vi.fn(),
+    };
+    const pushNotifications = {
+      supported: signal(false),
+      configured: signal(false),
+      serviceWorkerAvailable: signal(false),
+      enabled: signal(false),
+      permission: signal('default'),
+      busy: signal(false),
+      status: signal(''),
+      syncForCurrentUser: vi.fn().mockResolvedValue(undefined),
+      enable: vi.fn().mockResolvedValue(undefined),
+      disable: vi.fn().mockResolvedValue(undefined),
+      detachFromAccount: vi.fn().mockResolvedValue(undefined),
+    };
+    const imageCompression = {
+      compress: vi.fn((file: File) => Promise.resolve(file)),
+    };
+
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [
+        { provide: AuthService, useValue: auth },
+        { provide: SocialApiService, useValue: socialApi },
+        { provide: ChatRealtimeService, useValue: realtime },
+        { provide: ImageCompressionService, useValue: imageCompression },
+        { provide: PushNotificationService, useValue: pushNotifications },
+      ],
+    }).compileComponents();
+  });
+
+  it('renders the Bebok sign-in screen', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const compiled = fixture.nativeElement as HTMLElement;
+
+    expect(compiled.querySelector('h1')?.textContent).toContain('Witaj w Beboku');
+    expect(compiled.querySelector('input[autocomplete="username"]')).toBeTruthy();
+  });
+
+  it('shows the administrator panel only to admins and loads moderation data', async () => {
+    const adminProfile: Profile = {
+      id: 8,
+      username: 'munio',
+      displayName: 'Munio',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+      admin: true,
+    };
+    const adminUsers: AdminUser[] = [
+      {
+        id: 8,
+        username: 'munio',
+        displayName: 'Munio',
+        role: 'ADMIN',
+        createdAt: adminProfile.createdAt,
+      },
+    ];
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(adminProfile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(adminProfile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(adminProfile));
+    const getAdminUsers = vi.spyOn(api, 'getAdminUsers').mockReturnValue(of(adminUsers));
+    const getAdminPosts = vi.spyOn(api, 'getAdminPosts').mockReturnValue(of([]));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const adminButtons = fixture.nativeElement.querySelectorAll(
+      '.main-nav button',
+    ) as NodeListOf<HTMLButtonElement>;
+    const adminButton = Array.from(adminButtons).find((button) =>
+      button.textContent?.includes('Administracja'),
+    );
+    expect(adminButton).toBeTruthy();
+    fixture.componentInstance.setActivePanel('admin');
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(getAdminUsers).toHaveBeenCalledOnce();
+    expect(getAdminPosts).toHaveBeenCalledOnce();
+    expect(fixture.nativeElement.querySelector('.admin-page h1')?.textContent).toContain(
+      'Panel administratora',
+    );
+    expect(fixture.nativeElement.querySelector('.admin-row')?.textContent).toContain('@munio');
+
+    auth.currentUser.set({ ...adminProfile, admin: false });
+    fixture.componentInstance.setActivePanel('admin');
+    fixture.detectChanges();
+    expect(fixture.componentInstance.activePanel()).toBe('home');
+    expect(
+      Array.from(
+        fixture.nativeElement.querySelectorAll('.main-nav button') as NodeListOf<HTMLButtonElement>,
+      ).some((button) => button.textContent?.includes('Administracja')),
+    ).toBe(false);
+  });
+
+  it('opens on the news feed and returns there when the logo is clicked', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.activePanel()).toBe('home');
+    expect(fixture.nativeElement.querySelector('.feed-page')).toBeTruthy();
+
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.detectChanges();
+    const logo = fixture.nativeElement.querySelector('.wordmark') as HTMLAnchorElement;
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    logo.dispatchEvent(click);
+    fixture.detectChanges();
+
+    expect(click.defaultPrevented).toBe(true);
+    expect(fixture.componentInstance.activePanel()).toBe('home');
+  });
+
+  it('shows group creation with too few friends and prevents native form submission', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.detectChanges();
+    const newGroupButton = fixture.nativeElement.querySelector(
+      '.new-group-button',
+    ) as HTMLButtonElement;
+    expect(newGroupButton).toBeTruthy();
+    newGroupButton.click();
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement
+        .querySelector('.conversation-panel')
+        ?.classList.contains('group-creation-active'),
+    ).toBe(true);
+    const form = fixture.nativeElement.querySelector('.group-creation-form') as HTMLFormElement;
+    expect(form.textContent).toContain('co najmniej dwóch zaakceptowanych znajomych');
+    const submitEvent = new Event('submit', { bubbles: true, cancelable: true });
+    form.dispatchEvent(submitEvent);
+
+    expect(submitEvent.defaultPrevented).toBe(true);
+  });
+
+  it('toggles the mobile menu and closes it after choosing a section', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const toggle = fixture.nativeElement.querySelector('.mobile-menu-toggle') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    const peopleButton = Array.from(
+      fixture.nativeElement.querySelectorAll('.main-nav button') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Znajomi'));
+    peopleButton?.click();
+    fixture.detectChanges();
+
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(fixture.componentInstance.activePanel()).toBe('people');
+    expect(fixture.nativeElement.querySelectorAll('.main-nav button')).toHaveLength(4);
+
+    toggle.click();
+    fixture.detectChanges();
+    const profileButton = fixture.nativeElement.querySelector('.user-chip') as HTMLButtonElement;
+    profileButton.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.activePanel()).toBe('profile');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('restores a user theme and saves changes from settings', async () => {
+    const profile: Profile = {
+      id: 8,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    localStorage.setItem('bebok.theme.8', 'dark');
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    expect(component.theme()).toBe('dark');
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(true);
+
+    component.setActivePanel('settings');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.theme-settings-card')).toBeTruthy();
+    expect(fixture.nativeElement.querySelectorAll('.theme-option')).toHaveLength(2);
+    expect(
+      fixture.nativeElement
+        .querySelector('.settings-page')
+        ?.children[1]?.classList.contains('theme-settings-card'),
+    ).toBe(true);
+    const accountPanels = fixture.nativeElement.querySelectorAll('.account-settings-panel');
+    expect(accountPanels).toHaveLength(2);
+    expect(
+      accountPanels[0].querySelector('mat-expansion-panel-header')?.getAttribute('aria-expanded'),
+    ).toBe('false');
+    component.setTheme('light');
+    fixture.detectChanges();
+
+    expect(localStorage.getItem('bebok.theme.8')).toBe('light');
+    expect(localStorage.getItem('bebok.theme.last')).toBe('light');
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(false);
+  });
+
+  it('restores the last saved theme on the sign-in screen', async () => {
+    localStorage.setItem('bebok.theme.last', 'dark');
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.auth-card')).toBeTruthy();
+    expect(fixture.componentInstance.theme()).toBe('dark');
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(true);
+  });
+
+  it('keeps the saved theme when logging out', async () => {
+    const profile: Profile = {
+      id: 8,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    localStorage.setItem('bebok.theme.8', 'dark');
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+
+    expect(component.theme()).toBe('dark');
+    component.logout();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(auth.currentUser()).toBeNull();
+    expect(component.theme()).toBe('dark');
+    expect(localStorage.getItem('bebok.theme.last')).toBe('dark');
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(true);
+  });
+
+  it('continues logging out when push cleanup does not finish', async () => {
+    const fixture = TestBed.createComponent(App);
+    const auth = TestBed.inject(AuthService);
+    const logout = vi.spyOn(auth, 'logout');
+    vi.spyOn(TestBed.inject(PushNotificationService), 'detachFromAccount').mockReturnValue(
+      new Promise<void>(() => undefined),
+    );
+    fixture.detectChanges();
+
+    vi.useFakeTimers();
+    try {
+      fixture.componentInstance.logout();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(logout).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('includes the failed API path and status in otherwise generic errors', () => {
+    const fixture = TestBed.createComponent(App);
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getPostLikers').mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 502,
+            url: '/api/posts/17/likers',
+          }),
+      ),
+    );
+
+    fixture.componentInstance.loadPostLikers(17);
+
+    expect(fixture.componentInstance.errorMessage()).toBe(
+      'Nie udało się wykonać żądania /api/posts/17/likers (HTTP 502).',
+    );
+  });
+
+  it('updates account identifiers and changes the password from settings', async () => {
+    const profile: Profile = {
+      id: 8,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const getAccountSettings = vi.spyOn(auth, 'getAccountSettings');
+    const updateAccount = vi.spyOn(auth, 'updateAccountSettings');
+    const changePassword = vi.spyOn(auth, 'changePassword');
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.setActivePanel('settings');
+    fixture.detectChanges();
+    expect(getAccountSettings).not.toHaveBeenCalled();
+    component.loadAccountSettings();
+    expect(getAccountSettings).toHaveBeenCalledTimes(1);
+    component.loadAccountSettings();
+    expect(getAccountSettings).toHaveBeenCalledTimes(1);
+
+    component.accountForm.setValue({
+      username: 'ada_new',
+      email: 'ada.new@example.com',
+      currentPassword: 'currentPassword123',
+    });
+    component.saveAccountSettings();
+    expect(updateAccount).toHaveBeenCalledWith(
+      'ada_new',
+      'ada.new@example.com',
+      'currentPassword123',
+    );
+    expect(auth.currentUser()?.username).toBe('ada_new');
+
+    component.passwordForm.setValue({
+      currentPassword: 'currentPassword123',
+      newPassword: 'newPassword123',
+      confirmation: 'differentPassword123',
+    });
+    expect(component.passwordForm.invalid).toBe(true);
+    expect(changePassword).not.toHaveBeenCalled();
+
+    component.passwordForm.setValue({
+      currentPassword: 'currentPassword123',
+      newPassword: 'newPassword123',
+      confirmation: 'newPassword123',
+    });
+    component.savePassword();
+    expect(changePassword).toHaveBeenCalledWith('currentPassword123', 'newPassword123');
+    expect(component.successMessage()).toBe('Hasło zostało zmienione.');
+  });
+
+  it('creates and edits posts in the home feed', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const post: SocialPost = {
+      id: 4,
+      author: profile,
+      content: 'Pierwszy wpis',
+      imageUrl: null,
+      createdAt: '2026-01-02T00:00:00Z',
+      updatedAt: '2026-01-02T00:00:00Z',
+      likeCount: 0,
+      commentCount: 1,
+      likedByCurrentUser: false,
+    };
+    const createdPost: SocialPost = { ...post, id: 5, content: 'Nowy wpis' };
+    const editedPost: SocialPost = { ...post, content: 'Zmieniony wpis' };
+    const likedPost: SocialPost = {
+      ...editedPost,
+      likeCount: 1,
+      likedByCurrentUser: true,
+    };
+    const commenter: Profile = {
+      ...profile,
+      id: 2,
+      username: 'bea',
+      displayName: 'Bea',
+    };
+    const comment = {
+      id: 8,
+      author: commenter,
+      content: 'Fajny wpis!',
+      createdAt: '2026-01-03T00:00:00Z',
+      likeCount: 0,
+      likedByCurrentUser: false,
+    };
+    const likedComment = { ...comment, likeCount: 1, likedByCurrentUser: true };
+    const newComment = {
+      ...comment,
+      id: 9,
+      content: 'Dziękuję!',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getPosts').mockReturnValue(of([post]));
+    const createPost = vi.spyOn(api, 'createPost').mockReturnValue(of(createdPost));
+    const updatePost = vi.spyOn(api, 'updatePost').mockReturnValue(of(editedPost));
+    const setPostLiked = vi.spyOn(api, 'setPostLiked').mockReturnValue(of(likedPost));
+    const getPostLikers = vi
+      .spyOn(api, 'getPostLikers')
+      .mockReturnValue(of([{ username: 'bea', displayName: 'Bea' }]));
+    const getPostComments = vi
+      .spyOn(api, 'getPostComments')
+      .mockReturnValue(of({ comments: [comment], hasMore: false }));
+    const addPostComment = vi.spyOn(api, 'addPostComment').mockReturnValue(of(newComment));
+    const setPostCommentLiked = vi
+      .spyOn(api, 'setPostCommentLiked')
+      .mockReturnValue(of(likedComment));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const component = fixture.componentInstance;
+    component.setActivePanel('home');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Pierwszy wpis');
+    component.postContent.setValue('Nowy wpis');
+    fixture.detectChanges();
+    const submitEvent = new Event('submit', { bubbles: true, cancelable: true });
+    (fixture.nativeElement.querySelector('.post-composer') as HTMLFormElement).dispatchEvent(
+      submitEvent,
+    );
+    fixture.detectChanges();
+    expect(submitEvent.defaultPrevented).toBe(true);
+    expect(createPost).toHaveBeenCalledWith('Nowy wpis', null);
+    expect(component.feedPosts().map((item) => item.content)).toContain('Nowy wpis');
+
+    const image = new File(['image'], 'photo.png', { type: 'image/png' });
+    const imageInput = fixture.nativeElement.querySelector('#post-image') as HTMLInputElement;
+    Object.defineProperty(imageInput, 'files', { configurable: true, value: [image] });
+    imageInput.dispatchEvent(new Event('change'));
+    component.postContent.setValue('Opis ze zdjęciem');
+    component.submitPost();
+    await vi.waitFor(() => expect(createPost).toHaveBeenLastCalledWith('Opis ze zdjęciem', image));
+
+    component.startEditPost(post);
+    component.postContent.setValue('Zmieniony wpis');
+    component.submitPost();
+    expect(updatePost).toHaveBeenCalledWith(4, 'Zmieniony wpis', null, false);
+    expect(component.feedPosts().find((item) => item.id === 4)?.content).toBe('Zmieniony wpis');
+
+    component.togglePostLike(post);
+    expect(setPostLiked).toHaveBeenCalledWith(4, true);
+    expect(component.feedPosts().find((item) => item.id === 4)?.likeCount).toBe(1);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.post-like-count')?.textContent).toContain(
+      'Polubienia: 1',
+    );
+    expect(
+      fixture.nativeElement.querySelector('.post-interactions button')?.textContent,
+    ).not.toContain('1');
+    const likeCount = fixture.nativeElement.querySelector('.post-like-count-wrap') as HTMLElement;
+    likeCount.dispatchEvent(new Event('mouseenter'));
+    fixture.detectChanges();
+    expect(getPostLikers).toHaveBeenCalledWith(4);
+    expect(component.postLikeTooltip(4)).toBe('Polubili: Bea (@bea)');
+    expect(fixture.nativeElement.querySelector('[role="tooltip"]')?.textContent).toContain(
+      'Bea (@bea)',
+    );
+
+    component.togglePostComments(post);
+    expect(getPostComments).toHaveBeenCalledWith(4, undefined);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Fajny wpis!');
+
+    const commentInput = fixture.nativeElement.querySelector(
+      '.post-comment-form textarea',
+    ) as HTMLTextAreaElement;
+    commentInput.value = ' Dziękuję! ';
+    commentInput.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture.detectChanges();
+    const commentForm = fixture.nativeElement.querySelector(
+      '.post-comment-form',
+    ) as HTMLFormElement;
+    const commentSubmit = new Event('submit', { bubbles: true, cancelable: true });
+    commentForm.dispatchEvent(commentSubmit);
+    fixture.detectChanges();
+    expect(commentSubmit.defaultPrevented).toBe(true);
+    expect(addPostComment).toHaveBeenCalledWith(4, 'Dziękuję!');
+    expect(component.feedPosts().find((item) => item.id === 4)?.commentCount).toBe(2);
+    expect(fixture.nativeElement.textContent).toContain('Dziękuję!');
+
+    component.togglePostCommentLike(4, comment);
+    expect(setPostCommentLiked).toHaveBeenCalledWith(4, 8, true);
+    expect(component.postComments()[4][0]).toMatchObject({
+      likeCount: 1,
+      likedByCurrentUser: true,
+    });
+  });
+
+  it('clears the post saving state when an image upload times out', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    const createPost = vi.spyOn(api, 'createPost').mockReturnValue(NEVER);
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const image = new File(['image'], 'photo.png', { type: 'image/png' });
+    component.selectedPostImage.set(image);
+    component.postContent.setValue('Opis ze zdjęciem');
+
+    vi.useFakeTimers();
+    try {
+      component.submitPost();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(component.savingPost()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(createPost).toHaveBeenCalledWith('Opis ze zdjęciem', image);
+      expect(component.savingPost()).toBe(false);
+      expect(component.errorMessage()).toContain('zbyt długo');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets the user enable push notifications for this device', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const pushNotifications = TestBed.inject(PushNotificationService);
+    pushNotifications.configured.set(true);
+    pushNotifications.serviceWorkerAvailable.set(true);
+    const enable = vi.spyOn(pushNotifications, 'enable');
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    fixture.componentInstance.toggleNotifications();
+    fixture.detectChanges();
+
+    const pushButton = fixture.nativeElement.querySelector(
+      '.notification-sound-controls .push-notification-toggle',
+    ) as HTMLButtonElement;
+    expect(pushButton.parentElement?.classList.contains('notification-sound-controls')).toBe(true);
+    expect(pushButton.textContent).toContain('Włącz push');
+    expect(pushButton.classList.contains('push-enable')).toBe(true);
+    pushNotifications.busy.set(true);
+    fixture.detectChanges();
+    expect(pushButton.textContent).toContain('Włączanie');
+    pushNotifications.busy.set(false);
+    fixture.detectChanges();
+    pushButton.click();
+    expect(enable).toHaveBeenCalledOnce();
+  });
+
+  it('opens the conversation selected by a Web Push notification link', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 42,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-02T00:00:00Z',
+    };
+    const originalUrl = window.location.href;
+    window.history.replaceState({}, '', '/?conversationId=42');
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getConversations').mockReturnValue(of([conversation]));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.activePanel()).toBe('chat');
+    expect(fixture.componentInstance.selectedConversation()?.id).toBe(conversation.id);
+    expect(window.location.search).toBe('');
+    window.history.replaceState({}, '', originalUrl);
+  });
+
+  it('refreshes missed messages after the realtime connection reconnects', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 42,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-02T00:00:00Z',
+    };
+    const earlierMessage: ChatMessage = {
+      id: 1,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: 'First',
+      sentAt: '2026-01-01T00:00:00Z',
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      readBy: [],
+    };
+    const missedMessage: ChatMessage = {
+      ...earlierMessage,
+      id: 2,
+      content: 'Missed while offline',
+      sentAt: '2026-01-02T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getConversations').mockReturnValue(of([conversation]));
+    const getMessages = vi
+      .spyOn(api, 'getMessages')
+      .mockReturnValueOnce(of({ messages: [earlierMessage], hasMore: false }))
+      .mockReturnValueOnce(of({ messages: [earlierMessage, missedMessage], hasMore: false }));
+    const connect = vi.spyOn(TestBed.inject(ChatRealtimeService), 'connect');
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(getMessages).toHaveBeenCalledTimes(1);
+    const onConnected = connect.mock.calls[0]?.[2];
+    expect(onConnected).toBeTypeOf('function');
+    onConnected?.();
+    onConnected?.();
+    await fixture.whenStable();
+
+    expect(getMessages).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance.realtime.messages().map((message) => message.id)).toEqual([
+      1, 2,
+    ]);
+  });
+
+  it('opens a read-only friend profile from the chat avatar and name', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const friend: Profile = {
+      id: 2,
+      username: 'bea',
+      displayName: 'Bea',
+      bio: 'Lubię góry.',
+      photoUrl: null,
+      availability: 'BUSY',
+      customStatus: 'Na szlaku',
+      createdAt: '2026-01-02T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set({
+      id: 10,
+      friend,
+      lastMessage: '',
+      updatedAt: '2026-01-02T00:00:00Z',
+    });
+    fixture.detectChanges();
+
+    const avatarButton = fixture.nativeElement.querySelector(
+      '.chat-avatar-link',
+    ) as HTMLButtonElement;
+    expect(avatarButton.getAttribute('aria-label')).toBe('Otwórz profil: Bea');
+    avatarButton.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.activePanel()).toBe('profile');
+    expect(fixture.componentInstance.viewedProfile()).toEqual(friend);
+    expect(fixture.nativeElement.querySelector('.profile-form')).toBeFalsy();
+    expect(fixture.nativeElement.querySelector('.public-profile-details')?.textContent).toContain(
+      'Lubię góry.',
+    );
+
+    (fixture.nativeElement.querySelector('.profile-page button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.chat-profile-link') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.viewedProfile()).toEqual(friend);
+
+    (fixture.nativeElement.querySelector('.user-chip') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.viewedProfile()).toBeNull();
+    expect(fixture.nativeElement.querySelector('.profile-form')).toBeFalsy();
+    (fixture.nativeElement.querySelector('.edit-profile-button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.profile-form')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.status-form')).toBeFalsy();
+    (
+      fixture.nativeElement.querySelector(
+        'button[aria-controls="status-editor"]',
+      ) as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.profile-form')).toBeFalsy();
+    expect(fixture.nativeElement.querySelector('.status-form')).toBeTruthy();
+  });
+
+  it('marks incoming messages as displayed and renders sent/read receipts', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const incomingMessage: ChatMessage = {
+      id: 3,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: 'Cześć!',
+      sentAt: '2026-01-01T00:00:00Z',
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      readBy: [],
+    };
+    const displayedMessage = { ...incomingMessage, displayedAt: '2026-01-01T00:01:00Z' };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getMessages').mockReturnValue(
+      of({ messages: [incomingMessage], hasMore: false }),
+    );
+    const markDisplayed = vi
+      .spyOn(api, 'markMessagesDisplayed')
+      .mockReturnValue(of([displayedMessage]));
+
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectConversation(conversation);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(markDisplayed).toHaveBeenCalledWith(conversation.id);
+    expect(fixture.componentInstance.realtime.messages()[0].displayedAt).toBe(
+      displayedMessage.displayedAt,
+    );
+
+    const outgoingMessage: ChatMessage = {
+      ...incomingMessage,
+      id: 4,
+      senderUsername: 'ada',
+      content: 'Witaj!',
+      displayedAt: null,
+    };
+    fixture.componentInstance.realtime.messages.update((messages) => [
+      ...messages,
+      outgoingMessage,
+    ]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.message-status')?.textContent).toContain(
+      'Wysłano',
+    );
+
+    fixture.componentInstance.realtime.messages.update((messages) =>
+      messages.map((message) =>
+        message.id === outgoingMessage.id
+          ? { ...message, displayedAt: '2026-01-01T00:02:00Z' }
+          : message,
+      ),
+    );
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.message-status')?.textContent).toContain(
+      'Wyświetlono',
+    );
+
+    const groupConversation: Conversation = {
+      id: 20,
+      group: true,
+      friend: null,
+      participants: [profile, { ...profile, id: 2, username: 'bea', displayName: 'Bea' }],
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    fixture.componentInstance.selectConversation(groupConversation);
+    await fixture.whenStable();
+    fixture.componentInstance.realtime.messages.set([
+      {
+        ...outgoingMessage,
+        conversationId: groupConversation.id,
+        readBy: [
+          {
+            username: 'bea',
+            displayName: 'Bea',
+            readAt: '2026-01-01T00:03:00Z',
+          },
+        ],
+      },
+    ]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.message-status')?.textContent).toContain(
+      'Wyświetlono: Bea',
+    );
+  });
+
+  it('shows when the friend is typing and sends the local typing state', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(conversation);
+    const realtime = fixture.componentInstance.realtime;
+    realtime.connectionState.set('connected');
+    realtime.typingStatuses.set([
+      { conversationId: conversation.id, username: 'bea', typing: true },
+    ]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.typing-indicator')?.textContent).toContain(
+      'Bea pisze',
+    );
+
+    const input = fixture.nativeElement.querySelector(
+      'input[formControlName="content"]',
+    ) as HTMLInputElement;
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    fixture.componentInstance.messageForm.controls.content.setValue('Hej!');
+    fixture.componentInstance.sendMessage();
+
+    expect(realtime.setTyping).toHaveBeenCalledWith(conversation.id, true);
+    expect(realtime.setTyping).toHaveBeenCalledWith(conversation.id, false);
+  });
+
+  it('sends and displays a chat image with the optional caption', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const photoMessage: ChatMessage = {
+      id: 4,
+      conversationId: conversation.id,
+      senderUsername: 'ada',
+      content: 'Wspomnienia',
+      sentAt: '2026-01-02T00:00:00Z',
+      displayedAt: null,
+      reactions: [],
+      imageUrl: `/api/chats/${conversation.id}/messages/4/image`,
+      readBy: [],
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    const sendImage = vi.spyOn(api, 'sendChatImage').mockReturnValue(of(photoMessage));
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(conversation);
+    fixture.componentInstance.messageForm.controls.content.setValue('Wspomnienia');
+    fixture.detectChanges();
+
+    const file = new File(['image'], 'photo.png', { type: 'image/png' });
+    const imageInput = fixture.nativeElement.querySelector(
+      'input[type="file"][accept="image/png,image/jpeg"]',
+    ) as HTMLInputElement;
+    Object.defineProperty(imageInput, 'files', { configurable: true, value: [file] });
+    imageInput.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    await vi.waitFor(() =>
+      expect(sendImage).toHaveBeenCalledWith(conversation.id, file, 'Wspomnienia'),
+    );
+    expect(fixture.nativeElement.querySelector('.message-image')?.getAttribute('src')).toBe(
+      photoMessage.imageUrl,
+    );
+    expect(fixture.componentInstance.messageForm.controls.content.value).toBe('');
+  });
+
+  it('scrolls the message list to the newest incoming message', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const realtime = TestBed.inject(ChatRealtimeService);
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(conversation);
+    realtime.messages.set([
+      {
+        id: 1,
+        conversationId: conversation.id,
+        senderUsername: 'bea',
+        content: 'Cześć!',
+        sentAt: '2026-01-01T00:00:00Z',
+        displayedAt: null,
+        reactions: [],
+        imageUrl: null,
+        readBy: [],
+      },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const messageList = fixture.nativeElement.querySelector('.message-list') as HTMLElement;
+    let scrollHeight = 300;
+    let scrollTop = 0;
+    Object.defineProperty(messageList, 'scrollHeight', {
+      configurable: true,
+      get: () => scrollHeight,
+    });
+    Object.defineProperty(messageList, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+
+    realtime.messages.update((messages) => [
+      ...messages,
+      {
+        id: 2,
+        conversationId: conversation.id,
+        senderUsername: 'ada',
+        content: 'Hej!',
+        sentAt: '2026-01-01T00:00:01Z',
+        displayedAt: null,
+        reactions: [],
+        imageUrl: null,
+        readBy: [],
+      },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(scrollTop).toBe(300);
+
+    scrollHeight = 600;
+    realtime.messages.update((messages) => [
+      ...messages,
+      {
+        id: 3,
+        conversationId: conversation.id,
+        senderUsername: 'bea',
+        content: 'Co słychać?',
+        sentAt: '2026-01-01T00:00:02Z',
+        displayedAt: null,
+        reactions: [],
+        imageUrl: null,
+        readBy: [],
+      },
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(scrollTop).toBe(600);
+
+    scrollHeight = 700;
+    fixture.componentInstance.onMessageContentLoaded();
+    expect(scrollTop).toBe(700);
+
+    scrollTop = 100;
+    messageList.dispatchEvent(new Event('scroll'));
+    scrollHeight = 900;
+    realtime.messages.update((messages) =>
+      messages.map((message) =>
+        message.id === 3
+          ? { ...message, reactions: [{ emoji: '😀', usernames: ['ada'] }] }
+          : message,
+      ),
+    );
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(scrollTop).toBe(100);
+
+    scrollHeight = 1100;
+    fixture.componentInstance.onMessageContentLoaded();
+    expect(scrollTop).toBe(100);
+  });
+
+  it('loads the previous message page at the top and preserves the scroll position', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const realtime = TestBed.inject(ChatRealtimeService);
+    const api = TestBed.inject(SocialApiService);
+    const currentPage: ChatMessage[] = Array.from({ length: 20 }, (_, index) => ({
+      id: index + 21,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: `Message ${index + 21}`,
+      sentAt: `2026-01-01T00:00:${String(index + 21).padStart(2, '0')}Z`,
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      readBy: [],
+    }));
+    const olderPage: ChatMessage[] = Array.from({ length: 20 }, (_, index) => ({
+      id: index + 1,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: `Message ${index + 1}`,
+      sentAt: `2026-01-01T00:00:${String(index + 1).padStart(2, '0')}Z`,
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      readBy: [],
+    }));
+    const getMessages = vi
+      .spyOn(api, 'getMessages')
+      .mockReturnValue(of({ messages: olderPage, hasMore: false }));
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(conversation);
+    fixture.componentInstance.hasOlderMessages.set(true);
+    realtime.messages.set(currentPage);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const messageList = fixture.nativeElement.querySelector('.message-list') as HTMLElement;
+    let scrollTop = 0;
+    Object.defineProperty(messageList, 'scrollHeight', {
+      configurable: true,
+      get: () => messageList.querySelectorAll('.message-row').length * 50,
+    });
+    Object.defineProperty(messageList, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    scrollTop = 0;
+    messageList.dispatchEvent(new Event('scroll'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(getMessages).toHaveBeenCalledWith(conversation.id, 21);
+    expect(fixture.componentInstance.visibleMessages().map((message) => message.id)).toEqual([
+      ...olderPage.map((message) => message.id),
+      ...currentPage.map((message) => message.id),
+    ]);
+    expect(fixture.componentInstance.hasOlderMessages()).toBe(false);
+    expect(scrollTop).toBe(olderPage.length * 50);
+  });
+
+  it('inserts a chosen emoji at the message cursor', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(conversation);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const app = fixture.componentInstance;
+    const input = fixture.nativeElement.querySelector(
+      'input[formControlName="content"]',
+    ) as HTMLInputElement;
+    app.messageForm.controls.content.setValue('Hello');
+    fixture.detectChanges();
+    input.focus();
+    input.setSelectionRange(1, 3);
+
+    const toggle = fixture.nativeElement.querySelector('.emoji-toggle') as HTMLButtonElement;
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    const emojiButton = fixture.nativeElement.querySelector('.emoji-option') as HTMLButtonElement;
+    emojiButton.click();
+    fixture.detectChanges();
+
+    expect(app.messageForm.controls.content.value).toBe('H😀lo');
+    expect(input.selectionStart).toBe(3);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('saves a reaction and updates the message', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const message = {
+      id: 12,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: 'Hello!',
+      sentAt: '2026-01-01T00:00:00Z',
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      readBy: [],
+    };
+    const updatedMessage = {
+      ...message,
+      reactions: [{ emoji: '😀', usernames: ['ada'] }],
+    };
+    const realtime = TestBed.inject(ChatRealtimeService);
+    realtime.messages.set([message]);
+    const api = TestBed.inject(SocialApiService);
+    const toggleReaction = vi
+      .spyOn(api, 'toggleMessageReaction')
+      .mockReturnValue(of(updatedMessage));
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(conversation);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const reactionToggle = fixture.nativeElement.querySelector(
+      '.message-reaction-toggle',
+    ) as HTMLButtonElement;
+    reactionToggle.click();
+    fixture.detectChanges();
+    const emojiButton = fixture.nativeElement.querySelector(
+      '.message-reaction-picker .emoji-option',
+    ) as HTMLButtonElement;
+    emojiButton.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(toggleReaction).toHaveBeenCalledWith(conversation.id, message.id, '😀');
+    expect(realtime.messages()[0].reactions).toEqual(updatedMessage.reactions);
+    expect(fixture.nativeElement.querySelector('.reaction-chip.selected')).toBeTruthy();
+  });
+
+  it('does not show the sign-in form while restoring a session', () => {
+    const auth = TestBed.inject(AuthService);
+    const initialization = new Subject<Profile>();
+    vi.spyOn(auth, 'initialize').mockReturnValue(initialization);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Sprawdzam Twoją sesję');
+    expect(fixture.nativeElement.querySelector('input[autocomplete="username"]')).toBeFalsy();
+
+    initialization.error(new HttpErrorResponse({ status: 401 }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('input[autocomplete="username"]')).toBeTruthy();
+  });
+
+  it('does not treat a backend connection failure as a logged-out session', () => {
+    const auth = TestBed.inject(AuthService);
+    const initialization = new Subject<Profile>();
+    vi.spyOn(auth, 'initialize').mockReturnValue(initialization);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+
+    initialization.error(new HttpErrorResponse({ status: 0 }));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Nie można połączyć się z serwerem');
+    expect(fixture.nativeElement.querySelector('input[autocomplete="username"]')).toBeFalsy();
+  });
+
+  it('keeps the session active when only the notifications endpoint fails', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getNotifications').mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 401 })),
+    );
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(auth.currentUser()).toEqual(profile);
+    expect(fixture.nativeElement.querySelector('.topbar')).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain('Nie udało się pobrać powiadomień');
+  });
+
+  it('shows registration fields when registration is selected', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const buttons = fixture.nativeElement.querySelectorAll(
+      'button',
+    ) as NodeListOf<HTMLButtonElement>;
+    const registerButton = Array.from(buttons).find((button) =>
+      button.textContent?.includes('Rejestracja'),
+    );
+
+    registerButton?.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('input[type="email"]')).toBeTruthy();
+  });
+
+  it('explains why registration fields are invalid', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.componentInstance.setRegisterMode(true);
+    const form = fixture.componentInstance.authForm;
+    form.controls.displayName.setValue('a'.repeat(61));
+    form.controls.username.setValue('ab!');
+    form.controls.email.setValue('invalid-email');
+    form.controls.password.setValue('short');
+    form.markAllAsTouched();
+    fixture.detectChanges();
+
+    const errors = Array.from(
+      fixture.nativeElement.querySelectorAll('mat-error') as NodeListOf<HTMLElement>,
+    ).map((error) => error.textContent);
+
+    expect(errors).toContain('Nazwa wyświetlana może mieć maksymalnie 60 znaków.');
+    expect(errors).toContain('Użyj od 3 do 30 znaków: liter bez polskich znaków, cyfr lub _.');
+    expect(errors).toContain('Wpisz poprawny adres e-mail, np. osoba@example.com.');
+    expect(errors).toContain('Hasło musi mieć co najmniej 8 znaków.');
+  });
+
+  it('enables notification sounds by default', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.notificationSoundEnabled()).toBe(true);
+  });
+
+  it('keeps notification sounds disabled when explicitly disabled before', async () => {
+    localStorage.setItem('bebok.notification-sound', 'false');
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.notificationSoundEnabled()).toBe(false);
+  });
+
+  it('does not log out when saving status returns a transient 401', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'updateStatus').mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 401, url: '/api/profile/status' })),
+    );
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.statusForm.patchValue({
+      availability: 'BUSY',
+      customStatus: 'Test',
+    });
+    fixture.componentInstance.saveStatus();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(auth.currentUser()).toEqual(profile);
+    expect(fixture.nativeElement.querySelector('.auth-screen')).toBeFalsy();
+  });
+
+  it('does not log out when marking a notification read returns a transient 401', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const notification: AppNotification = {
+      id: 5,
+      type: 'NEW_MESSAGE',
+      user: { ...profile, id: 2, username: 'dave', displayName: 'Dave' },
+      createdAt: '2026-01-02T00:00:00Z',
+      read: false,
+      friendRequestId: null,
+      conversationId: 7,
+      messagePreview: 'Hej',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getNotifications').mockReturnValue(of([notification]));
+    vi.spyOn(api, 'markNotificationRead').mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 401, url: '/api/notifications/5/read' })),
+    );
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.openNotification(notification);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(auth.currentUser()).toEqual(profile);
+    expect(fixture.nativeElement.querySelector('.auth-screen')).toBeFalsy();
+  });
+
+  it('shows unread join notifications and marks them as read', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const notification: AppNotification = {
+      id: 5,
+      type: 'NEW_USER_JOINED',
+      user: { ...profile, id: 2, username: 'new_user', displayName: 'New User' },
+      createdAt: '2026-01-02T00:00:00Z',
+      read: false,
+      friendRequestId: null,
+      conversationId: null,
+      messagePreview: null,
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getNotifications').mockReturnValue(of([notification]));
+    const markRead = vi
+      .spyOn(api, 'markNotificationRead')
+      .mockReturnValue(of({ ...notification, read: true }));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const buttons = fixture.nativeElement.querySelectorAll(
+      'button',
+    ) as NodeListOf<HTMLButtonElement>;
+    const toggle = Array.from(buttons).find((button) =>
+      button.textContent?.includes('Powiadomienia'),
+    );
+    toggle?.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.notification-count')?.textContent).toBe('1');
+    const notificationButton = fixture.nativeElement.querySelector(
+      '.notification-item',
+    ) as HTMLButtonElement;
+    notificationButton.click();
+    fixture.detectChanges();
+
+    expect(markRead).toHaveBeenCalledWith(notification.id);
+    expect(fixture.nativeElement.querySelector('.notification-count')).toBeFalsy();
+    expect(fixture.nativeElement.querySelector('.notification-item')).toBeFalsy();
+  });
+
+  it('clears notifications through the API and removes them from the panel', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const notification: AppNotification = {
+      id: 5,
+      type: 'NEW_MESSAGE',
+      user: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      createdAt: '2026-01-02T00:00:00Z',
+      read: false,
+      friendRequestId: null,
+      conversationId: 7,
+      messagePreview: 'x'.repeat(300),
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getNotifications')
+      .mockReturnValueOnce(of([notification]))
+      .mockReturnValue(of([]));
+    const clearNotifications = vi.spyOn(api, 'clearNotifications').mockReturnValue(of(undefined));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    fixture.componentInstance.toggleNotifications();
+    fixture.detectChanges();
+    const summary = fixture.nativeElement.querySelector('.notification-summary') as HTMLSpanElement;
+    expect(summary.textContent).toContain('x'.repeat(100));
+    expect(summary.classList.contains('notification-summary')).toBe(true);
+
+    (fixture.nativeElement.querySelector('.clear-notifications') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(clearNotifications).toHaveBeenCalledOnce();
+    expect(fixture.componentInstance.notifications()).toEqual([]);
+    expect(fixture.nativeElement.querySelector('.notification-item')).toBeFalsy();
+    expect(fixture.nativeElement.querySelector('.clear-notifications')).toBeFalsy();
+  });
+
+  it('does not show notifications already marked as read by the server', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const notification: AppNotification = {
+      id: 5,
+      type: 'NEW_USER_JOINED',
+      user: { ...profile, id: 2, username: 'new_user', displayName: 'New User' },
+      createdAt: '2026-01-02T00:00:00Z',
+      read: true,
+      friendRequestId: null,
+      conversationId: null,
+      messagePreview: null,
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getNotifications').mockReturnValue(of([notification]));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.notifications()).toEqual([]);
+  });
+
+  it('shows the friend presence and custom status in the chat header', async () => {
+    const profile: Profile = {
+      id: 2,
+      username: 'bea',
+      displayName: 'Bea',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: 'W pracy',
+      createdAt: '2026-01-01T00:00:00Z',
+      online: false,
+    };
+    const auth = TestBed.inject(AuthService);
+    const currentUser = { ...profile, id: 1, username: 'ada', displayName: 'Ada' };
+    auth.currentUser.set(currentUser);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(currentUser));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(currentUser));
+
+    const fixture = TestBed.createComponent(App);
+    TestBed.inject(ChatRealtimeService).connectionState.set('connected');
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.selectedConversation.set({
+      id: 7,
+      friend: profile,
+      lastMessage: '',
+      updatedAt: '2026-01-02T00:00:00Z',
+    } satisfies Conversation);
+    fixture.detectChanges();
+
+    const nameRow = fixture.nativeElement.querySelector('.chat-name-row') as HTMLElement;
+    expect(nameRow.querySelector('h2')?.textContent).toContain('Bea');
+    expect(fixture.nativeElement.querySelector('.presence-label')?.textContent).toContain(
+      'Offline',
+    );
+    expect(
+      fixture.nativeElement
+        .querySelector('.presence-label')
+        ?.classList.contains('presence-offline'),
+    ).toBe(true);
+    expect(nameRow.querySelector('.connection-label')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.friend-status-message')).toBeNull();
+
+    fixture.componentInstance.selectedConversation.update((conversation) =>
+      conversation
+        ? {
+            ...conversation,
+            friend: conversation.friend ? { ...conversation.friend, online: true } : null,
+          }
+        : null,
+    );
+    fixture.detectChanges();
+    const customStatus = fixture.nativeElement.querySelector(
+      '.friend-status-message',
+    ) as HTMLElement;
+    expect(
+      fixture.nativeElement
+        .querySelector('.presence-label')
+        ?.classList.contains('presence-offline'),
+    ).toBe(false);
+    expect(customStatus.textContent).toContain('💬');
+    expect(customStatus.textContent).toContain('W pracy');
+  });
+
+  it('shows the online status indicator in the friends tab', async () => {
+    const profile: Profile = {
+      id: 2,
+      username: 'bea',
+      displayName: 'Bea',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+      online: true,
+    };
+    const auth = TestBed.inject(AuthService);
+    const currentUser = { ...profile, id: 1, username: 'ada', displayName: 'Ada' };
+    auth.currentUser.set(currentUser);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(currentUser));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(currentUser));
+    vi.spyOn(api, 'getFriends').mockReturnValue(of([profile]));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.activePanel.set('people');
+    fixture.componentInstance.friends.set([profile]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const friendPresence = fixture.nativeElement.querySelector(
+      '.friends-card .presence-copy',
+    ) as HTMLElement;
+    expect(friendPresence.textContent).toContain('Dostępny');
+    expect(friendPresence.querySelector('.presence-dot')?.classList.contains('online')).toBe(true);
+    expect(friendPresence.classList.contains('presence-offline')).toBe(false);
+  });
+
+  it('sorts friends by available, AFK, then unavailable status', () => {
+    const makeFriend = (
+      id: number,
+      displayName: string,
+      availability: Profile['availability'],
+      online: boolean,
+    ): Profile => ({
+      id,
+      username: displayName.toLowerCase(),
+      displayName,
+      bio: '',
+      photoUrl: null,
+      availability,
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+      online,
+    });
+
+    const component = TestBed.createComponent(App).componentInstance;
+    component.friends.set([
+      makeFriend(1, 'Offline', 'AVAILABLE', false),
+      makeFriend(2, 'Away', 'AFK', true),
+      makeFriend(3, 'Available', 'AVAILABLE', true),
+      makeFriend(4, 'Busy', 'BUSY', true),
+    ]);
+
+    expect(component.sortedFriends().map((friend) => friend.displayName)).toEqual([
+      'Available',
+      'Away',
+      'Offline',
+      'Busy',
+    ]);
+  });
+});

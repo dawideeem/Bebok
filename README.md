@@ -1,0 +1,153 @@
+# Bebok
+
+Bebok is an early social app MVP built with Angular 22, Angular Material, Java 21, Spring Boot, and PostgreSQL.
+
+## MVP features
+
+- Account registration, login, and logout using a secure, HttpOnly JWT cookie.
+- Editable profile with a JPG/PNG avatar.
+- Up to 20 recent-account friend suggestions, user search, and friend invitations (accept/decline).
+- Persistent notifications for new accounts, friend requests, and incoming chat messages, with unread counts and live delivery.
+- Installable PWA with opt-in Web Push alerts for incoming chat messages when the app is in the background.
+- Optional, browser-generated notification sounds (off by default); no audio files or system notification permission required.
+- Role-protected administrator panel for browsing users and posts, removing accounts, and moderating posts.
+- Manually selected availability (available, AFK, busy, invisible) and a 30-character status message.
+- Session restoration on refresh without flashing the login screen.
+- Friend-visible posts with image uploads, likes, and paginated comments that can also be liked.
+- Persistent one-to-one and group chats with live WebSocket delivery between accepted friends; group messages show which participants have read them.
+
+## Local development (Windows)
+
+Requirements: Node.js/npm, JDK 21, Maven, and Docker Desktop.
+
+1. Start PostgreSQL from the project root:
+
+   ```powershell
+   docker compose up -d db
+   ```
+
+   Compose defaults (`bebok` / `bebok_dev_only`) are for local development only.
+
+2. Start the backend in a PowerShell window:
+
+   ```powershell
+   cd backend
+   $env:DATABASE_URL = "jdbc:postgresql://localhost:5432/bebok"
+   $env:DATABASE_USERNAME = "bebok"
+   $env:DATABASE_PASSWORD = "bebok_dev_only"
+   mvn spring-boot:run
+   ```
+
+3. Start the frontend in another PowerShell window:
+
+   ```powershell
+   cd frontend
+   npm install
+   npm start
+   ```
+
+4. Open <http://localhost:4200>. The Angular dev server proxies `/api` and `/ws` to the backend on port 8080.
+
+The default `npm start` development server does not serve Angular's generated service worker. To test PWA installation and Web Push locally, build and run the production SSR server instead. Stop any server already using port 4200, then run these commands from `frontend`:
+
+```powershell
+npm run build
+$env:PORT = "4200"
+$env:BACKEND_ORIGIN = "http://localhost:8080"
+$env:NG_ALLOWED_HOSTS = "localhost,127.0.0.1"
+npm run serve:ssr:frontend
+```
+
+The production server serves the generated worker files and proxies `/api` and `/ws` to the backend configured by `BACKEND_ORIGIN`. Localhost is treated as a secure context by browsers. Production deployments must use HTTPS. On iPhone, install Bebok to the Home Screen before enabling Web Push.
+
+## Administration
+
+When the backend starts, it promotes the existing `munio` account to administrator if no administrator has been assigned yet. If that account has not been created, register `munio` first and restart the backend; then sign in again to load the administrator role. Admin-only API endpoints enforce the role on the server. Account removal also removes that user's posts, profile photo, friendships, notifications, and chat data; an administrator cannot delete their own account or another administrator.
+
+## Configuration
+
+The backend reads `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION_MS`, `COOKIE_SECURE`, `FRONTEND_ORIGINS`, and `UPLOAD_DIR` from the environment. `FRONTEND_ORIGINS` is a comma-separated list of exact browser origins; the legacy `FRONTEND_ORIGIN` remains supported for a single origin. The frontend production SSR server optionally reads `BACKEND_ORIGIN` to proxy API and WebSocket traffic. The configured JWT secret is a development-only fallback; set a unique, long secret and `COOKIE_SECURE=true` when deploying over HTTPS. Do not expose the development database credentials or JWT key in a public deployment.
+
+### Testing through a VS Code Dev Tunnel
+
+For phone and local testing, include both `http://localhost:4200` and the current public HTTPS frontend tunnel in `FRONTEND_ORIGINS`. The current temporary tunnel is `https://06n6l3tj-4200.eun1.devtunnels.ms`; when its hostname changes, update that list, `PUSH_VAPID_SUBJECT`, and `security.allowedHosts` in `frontend/angular.json` (or the runtime `NG_ALLOWED_HOSTS` override), then rebuild and restart both servers. The frontend SSR server should continue proxying to the local backend with `BACKEND_ORIGIN=http://localhost:8080`. `NG_TRUST_PROXY_HEADERS` allows only the headers supplied by the Dev Tunnel proxy; keep this list explicit rather than trusting every forwarded header.
+
+The frontend retries transient failures once for safe API reads and the CSRF/session checks. Writes are not retried automatically, to avoid duplicate posts, messages, or other actions.
+
+```powershell
+# Backend process
+$env:FRONTEND_ORIGINS = "http://localhost:4200,https://06n6l3tj-4200.eun1.devtunnels.ms"
+$env:PUSH_VAPID_SUBJECT = "https://06n6l3tj-4200.eun1.devtunnels.ms"
+
+# Frontend SSR process
+$env:BACKEND_ORIGIN = "http://localhost:8080"
+$env:NG_ALLOWED_HOSTS = "localhost,127.0.0.1,[::1],06n6l3tj-4200.eun1.devtunnels.ms"
+$env:NG_TRUST_PROXY_HEADERS = "x-forwarded-for,x-forwarded-host,x-forwarded-port,x-forwarded-proto,x-forwarded-scheme"
+```
+
+Web Push requires a VAPID key pair. Generate it once with `npx --yes web-push generate-vapid-keys`, then set the values in the same PowerShell window used to start the backend:
+
+```powershell
+$env:PUSH_VAPID_PUBLIC_KEY = "<public key>"
+$env:PUSH_VAPID_PRIVATE_KEY = "<private key>"
+$env:PUSH_VAPID_SUBJECT = "https://06n6l3tj-4200.eun1.devtunnels.ms"
+```
+
+Use the current tunnel's HTTPS origin for Dev Tunnel phone tests, and set `FRONTEND_ORIGIN` to the same origin as documented above. For other environments, replace it with a publicly valid `mailto:` address or HTTPS URL; local addresses such as `admin@localhost` are rejected when VAPID keys are configured. Keep the private key secret and stable across restarts; do not commit it. The public key is served to authenticated clients by the backend. Without both keys configured, the PWA still works, but its push controls explain that server-side setup is required. Push alerts contain the sender's display name but not the message text, to avoid exposing message contents on a locked screen.
+
+Uploaded profile photos are written to `backend/uploads` by default. This is local development storage, not a production object-storage solution. Hibernate schema updates are enabled for the MVP; use managed migrations before production.
+
+## Production deployment on Oracle Cloud Free
+
+The production stack targets an Oracle Cloud ARM64 Ubuntu VM and keeps the app on one HTTPS origin:
+
+- Caddy terminates HTTPS and forwards requests, including WebSocket upgrades, to Angular SSR.
+- Angular SSR proxies `/api` and `/ws` to Spring Boot over the private Docker network.
+- PostgreSQL is not published to the VM's public ports. The database and uploaded files use persistent Docker volumes.
+- GitHub Actions runs frontend and backend checks on pull requests and deploys `main` over SSH after both jobs pass. The VM builds the ARM64 Docker images locally; no container registry credentials are needed.
+
+### 1. Prepare the Oracle VM
+
+Create an Always Free `VM.Standard.A1.Flex` instance with an Ubuntu 24.04 ARM64 image, assign a reserved public IPv4 address, and point a DNS A record (for example, `bebok.example.org`) to it. Always Free capacity is not guaranteed and does not include an availability SLA.
+
+Install Docker Engine and the Docker Compose plugin using Docker's official Ubuntu instructions. Add the account used for deployment to the `docker` group, then reconnect and verify `docker compose version` works without `sudo`. In the VCN security list or network security group, allow inbound TCP 80 and 443 from the internet; restrict SSH (TCP 22) to trusted IP addresses. Do not open PostgreSQL port 5432.
+
+Create a dedicated deploy account (or use the Ubuntu account) with Docker access and prepare the deployment directory:
+
+```bash
+sudo install -d -o "$USER" -g "$USER" /opt/bebok/releases
+```
+
+### 2. Configure production secrets on the VM
+
+From the project directory on your computer, copy the example to the VM (replace the SSH user and host):
+
+```bash
+scp .env.production.example <OCI_USER>@<OCI_HOST>:/tmp/bebok.env.production.example
+ssh <OCI_USER>@<OCI_HOST> "install -m 600 /tmp/bebok.env.production.example /opt/bebok/.env.production && rm /tmp/bebok.env.production.example"
+```
+
+Edit `/opt/bebok/.env.production` on the VM and replace the sample domain and credentials. This file must stay on the VM and must not be committed.
+
+Generate a unique database password and JWT secret (for example, `openssl rand -base64 48`). `PUBLIC_DOMAIN` must match the DNS record and `ACME_EMAIL` must be a working email address so Caddy can issue and renew the HTTPS certificate. For Web Push, generate a VAPID key pair with `npx --yes web-push generate-vapid-keys` on a trusted machine and copy both keys into this VM-only file; keep the private key stable and secret. Set `PUSH_VAPID_SUBJECT` to the production HTTPS origin. Leaving the VAPID keys empty disables server-side push while the rest of the app remains available.
+
+### 3. Configure GitHub Actions
+
+This workspace is not currently connected to a Git repository, so first initialize or connect it to the GitHub repository and push the `main` branch. Then create a GitHub Environment named `production` and add these Environment secrets:
+
+| Secret | Value |
+| --- | --- |
+| `OCI_HOST` | Reserved public IP address or SSH hostname of the VM |
+| `OCI_USER` | VM account that can run Docker and write to `/opt/bebok` |
+| `OCI_SSH_PRIVATE_KEY` | Private SSH key whose public key is installed for that VM account |
+| `OCI_KNOWN_HOSTS` | Verified SSH host-key line for the VM |
+
+Generate a dedicated deploy key pair (for example, with `ssh-keygen -t ed25519`), install its public key for the VM account, and save the private key as `OCI_SSH_PRIVATE_KEY`. Obtain the `known_hosts` line with `ssh-keyscan -H <OCI_HOST>`, but verify the VM's SSH host-key fingerprint out of band before saving it as `OCI_KNOWN_HOSTS`. The deployment workflow does not run on pull requests and receives no SSH secrets there.
+
+Once `/opt/bebok/.env.production` is configured, merging or pushing to `main` runs tests, uploads a source release, builds the containers on the Oracle VM, and waits for the backend and frontend health checks. The workflow retains release source directories under `/opt/bebok/releases` for manual recovery. Confirm HTTPS at `https://<PUBLIC_DOMAIN>` after the first deployment; certificate issuance requires correct DNS and reachable ports 80/443.
+
+To redeploy a retained release manually, run `docker compose --parallel 1 --env-file /opt/bebok/.env.production -p bebok -f compose.production.yaml up -d --build --remove-orphans --wait` from that release's directory.
+
+### Operations and persistence
+
+The production Compose file is `compose.production.yaml`; it deliberately does not publish the database or backend ports. Persistent data lives in the `bebok_postgres_data` and `bebok_uploads_data` Docker volumes. Back up PostgreSQL and uploaded files off the VM regularly; a Docker volume is not a backup. Schema changes currently use Hibernate `ddl-auto=update`, which is suitable for the MVP but should be replaced with managed migrations before relying on production data.

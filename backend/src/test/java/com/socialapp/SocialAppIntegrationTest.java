@@ -1,0 +1,1061 @@
+package com.socialapp;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.socialapp.auth.JwtAuthenticationFilter;
+import com.socialapp.chat.ChatService;
+import com.socialapp.chat.ChatMessage;
+import com.socialapp.chat.ChatMessageRepository;
+import com.socialapp.chat.ChatMessageReadReceipt;
+import com.socialapp.chat.ChatMessageReadReceiptRepository;
+import com.socialapp.chat.Conversation;
+import com.socialapp.chat.ConversationRepository;
+import com.socialapp.chat.SendMessageRequest;
+import com.socialapp.notifications.PushSubscriptionRepository;
+import com.socialapp.post.PostCommentLikeRepository;
+import com.socialapp.post.PostCommentRepository;
+import com.socialapp.post.PostLikeRepository;
+import com.socialapp.user.UserRepository;
+import com.socialapp.user.UserRole;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.mock.web.MockMultipartFile;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.util.UUID;
+import java.util.Map;
+import java.util.Set;
+import java.time.Instant;
+import java.util.stream.StreamSupport;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:bebok-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+        "spring.datasource.driver-class-name=org.h2.Driver",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "app.push.vapid.public-key=",
+        "app.push.vapid.private-key=",
+        "app.push.vapid.subject="
+})
+@Transactional
+class SocialAppIntegrationTest {
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private ChatMessageRepository chatMessages;
+
+    @Autowired
+    private ChatMessageReadReceiptRepository chatMessageReadReceipts;
+
+    @Autowired
+    private ChatService chats;
+
+    @Autowired
+    private ConversationRepository conversations;
+
+    @Autowired
+    private PushSubscriptionRepository pushSubscriptions;
+
+    @Autowired
+    private PostLikeRepository postLikes;
+
+    @Autowired
+    private PostCommentRepository postComments;
+
+    @Autowired
+    private PostCommentLikeRepository postCommentLikes;
+
+    @Autowired
+    private UserRepository users;
+
+    @Test
+    void registersProfilesFriendsAndFriendOnlyConversations() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var alice = register("alice_" + suffix);
+        var bob = register("bob_" + suffix);
+        var carol = register("carol_" + suffix);
+
+        var initialSuggestions = mockMvc.perform(get("/api/users/suggestions").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(2, read(initialSuggestions).size());
+
+        var profile = objectMapper.createObjectNode()
+                .put("displayName", "Alicja")
+                .put("bio", "Lubię góry");
+        mockMutation(HttpMethod.PUT, "/api/profile", alice, profile.toString())
+                .andExpect(status().isOk());
+        var status = objectMapper.createObjectNode()
+                .put("availability", "INVISIBLE")
+                .put("customStatus", "Nie przeszkadzać");
+        mockMutation(HttpMethod.PATCH, "/api/profile/status", alice, status.toString())
+                .andExpect(status().isOk());
+        var ownProfile = mockMvc.perform(get("/api/profile").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("Alicja", read(ownProfile).get("displayName").asText());
+        assertEquals("INVISIBLE", read(ownProfile).get("availability").asText());
+        assertEquals("Nie przeszkadzać", read(ownProfile).get("customStatus").asText());
+
+        var friendView = mockMvc.perform(get("/api/users/alice_" + suffix).cookie(sessionCookie(bob)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("OFFLINE", read(friendView).get("availability").asText());
+
+        var tooLongStatus = objectMapper.createObjectNode()
+                .put("availability", "AFK")
+                .put("customStatus", "x".repeat(31));
+        mockMutation(HttpMethod.PATCH, "/api/profile/status", alice, tooLongStatus.toString())
+                .andExpect(status().isBadRequest());
+
+        var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/BOB_" + suffix, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var requestId = read(invitation).get("id").asLong();
+        assertEquals("OUTGOING", read(invitation).get("direction").asText());
+        var bobNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var friendRequestNotification = StreamSupport.stream(read(bobNotifications).spliterator(), false)
+                .filter(item -> "FRIEND_REQUEST".equals(item.get("type").asText()))
+                .findFirst().orElseThrow();
+        assertEquals("alice_" + suffix, friendRequestNotification.get("user").get("username").asText());
+        assertEquals(requestId, friendRequestNotification.get("friendRequestId").asLong());
+
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + requestId + "/accept", bob, "{}")
+                .andExpect(status().isOk());
+        var updatedSuggestions = mockMvc.perform(get("/api/users/suggestions").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(updatedSuggestions).size());
+        assertEquals("carol_" + suffix, read(updatedSuggestions).get(0).get("username").asText());
+        var friendList = mockMvc.perform(get("/api/friends").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(friendList).size());
+
+        var conversation = mockMutation(HttpMethod.POST, "/api/chats/BOB_" + suffix, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var conversationId = read(conversation).get("id").asLong();
+        mockMvc.perform(get("/api/chats/" + conversationId + "/messages").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.POST, "/api/chats/alice_" + suffix, carol, "{}")
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void createsGroupChatsSendsMessagesAndRestrictsAccessToParticipants() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceUsername = "group_alice_" + suffix;
+        var bobUsername = "group_bob_" + suffix;
+        var carolUsername = "group_carol_" + suffix;
+        var outsiderUsername = "group_outsider_" + suffix;
+        var alice = register(aliceUsername);
+        var bob = register(bobUsername);
+        var carol = register(carolUsername);
+        var outsider = register(outsiderUsername);
+
+        for (var friend : new String[][] {{bobUsername, bob}, {carolUsername, carol}}) {
+            var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/" + friend[0], alice, "{}")
+                    .andExpect(status().isOk())
+                    .andReturn();
+            mockMutation(HttpMethod.POST,
+                    "/api/friend-requests/" + read(invitation).get("id").asLong() + "/accept", friend[1], "{}")
+                    .andExpect(status().isOk());
+        }
+
+        var groupRequest = objectMapper.createObjectNode();
+        groupRequest.put("name", "Weekend");
+        var bobId = users.findByUsernameIgnoreCase(bobUsername).orElseThrow().getId();
+        var carolId = users.findByUsernameIgnoreCase(carolUsername).orElseThrow().getId();
+        groupRequest.putArray("memberIds").add(bobId).add(carolId);
+        var created = mockMutation(HttpMethod.POST, "/api/chats/groups", alice, groupRequest.toString())
+                .andExpect(status().isOk())
+                .andReturn();
+        var conversationId = read(created).get("id").asLong();
+        assertTrue(read(created).get("group").asBoolean());
+        assertEquals(3, read(created).get("participants").size());
+        assertEquals("Weekend", read(created).get("name").asText());
+
+        var secondGroup = mockMutation(HttpMethod.POST, "/api/chats/groups", alice, groupRequest.toString())
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(read(secondGroup).get("id").asLong() != conversationId);
+
+        var aliceAccount = users.findByUsernameIgnoreCase(aliceUsername).orElseThrow();
+        chats.send(new SendMessageRequest(conversationId, "Cześć wszystkim!"), aliceAccount);
+        var bobHistory = mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
+                        .cookie(sessionCookie(bob)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("Cześć wszystkim!", read(bobHistory).get("messages").get(0).get("content").asText());
+
+        var bobRead = mockMutation(HttpMethod.POST, "/api/chats/" + conversationId + "/read", bob, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var bobReceipts = read(bobRead).get(0).get("readBy");
+        assertEquals(1, bobReceipts.size());
+        assertEquals(bobUsername, bobReceipts.get(0).get("username").asText());
+        var repeatedBobRead = mockMutation(
+                HttpMethod.POST, "/api/chats/" + conversationId + "/read", bob, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(repeatedBobRead).size());
+
+        var carolRead = mockMutation(
+                HttpMethod.POST, "/api/chats/" + conversationId + "/read", carol, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var allReceipts = read(carolRead).get(0).get("readBy");
+        assertEquals(2, allReceipts.size());
+        assertEquals(carolUsername, allReceipts.get(1).get("username").asText());
+        var aliceHistory = mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(2, read(aliceHistory).get("messages").get(0).get("readBy").size());
+
+        mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
+                        .cookie(sessionCookie(outsider)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void loginSetsAnHttpOnlySessionCookie() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        register("login_" + suffix);
+        var requestBody = objectMapper.createObjectNode()
+                .put("username", "login_" + suffix)
+                .put("password", "password123");
+
+        var response = mockMutation(HttpMethod.POST, "/api/auth/login", null, requestBody.toString())
+                .andExpect(status().isOk())
+                .andReturn();
+        var cookieHeader = response.getResponse().getHeaders("Set-Cookie").stream()
+                .filter(value -> value.startsWith(JwtAuthenticationFilter.COOKIE_NAME + "="))
+                .findFirst().orElseThrow();
+        assertTrue(cookieHeader.contains("HttpOnly"));
+        assertTrue(cookieHeader.contains("SameSite=Strict"));
+        var session = cookieHeader.substring(JwtAuthenticationFilter.COOKIE_NAME.length() + 1,
+                cookieHeader.indexOf(';'));
+        mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(session)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void updatesAccountDetailsAndRefreshesSessionAfterUsernameChange() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var originalSession = register("account_" + suffix);
+        var username = "renamed_" + suffix;
+        var email = "renamed_" + suffix + "@example.test";
+        var currentSettings = mockMvc.perform(get("/api/auth/account").cookie(sessionCookie(originalSession)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("account_" + suffix, read(currentSettings).get("username").asText());
+        assertEquals("account_" + suffix + "@example.test", read(currentSettings).get("email").asText());
+        var update = objectMapper.createObjectNode()
+                .put("username", username)
+                .put("email", email)
+                .put("currentPassword", "password123");
+
+        var result = mockMutation(HttpMethod.PUT, "/api/auth/account", originalSession, update.toString())
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(username, read(result).get("username").asText());
+        assertEquals(email, read(result).get("email").asText());
+
+        var updatedSessionHeader = result.getResponse().getHeaders("Set-Cookie").stream()
+                .filter(value -> value.startsWith(JwtAuthenticationFilter.COOKIE_NAME + "="))
+                .findFirst().orElseThrow();
+        var updatedSession = updatedSessionHeader.substring(
+                JwtAuthenticationFilter.COOKIE_NAME.length() + 1, updatedSessionHeader.indexOf(';'));
+        var profile = mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(updatedSession)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(username, read(profile).get("username").asText());
+        mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(originalSession)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void changesPasswordOnlyAfterConfirmingCurrentPassword() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var username = "password_" + suffix;
+        var session = register(username);
+        var invalidChange = objectMapper.createObjectNode()
+                .put("currentPassword", "incorrect")
+                .put("newPassword", "newPassword123");
+        mockMutation(HttpMethod.PUT, "/api/auth/password", session, invalidChange.toString())
+                .andExpect(status().isBadRequest());
+
+        var passwordChange = objectMapper.createObjectNode()
+                .put("currentPassword", "password123")
+                .put("newPassword", "newPassword123");
+        var result = mockMutation(HttpMethod.PUT, "/api/auth/password", session, passwordChange.toString())
+                .andExpect(status().isOk())
+                .andReturn();
+        var sessionHeader = result.getResponse().getHeaders("Set-Cookie").stream()
+                .filter(value -> value.startsWith(JwtAuthenticationFilter.COOKIE_NAME + "="))
+                .findFirst().orElseThrow();
+        var updatedSession = sessionHeader.substring(
+                JwtAuthenticationFilter.COOKIE_NAME.length() + 1, sessionHeader.indexOf(';'));
+        mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(updatedSession)))
+                .andExpect(status().isOk());
+
+        var login = objectMapper.createObjectNode()
+                .put("username", username)
+                .put("password", "newPassword123");
+        mockMutation(HttpMethod.POST, "/api/auth/login", null, login.toString())
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void preventsChangingAccountDetailsToIdentifiersOwnedByAnotherUser() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var existingSession = register("existing_" + suffix);
+        var currentSession = register("current_" + suffix);
+        var update = objectMapper.createObjectNode()
+                .put("username", "existing_" + suffix)
+                .put("email", "new_" + suffix + "@example.test")
+                .put("currentPassword", "password123");
+
+        mockMutation(HttpMethod.PUT, "/api/auth/account", currentSession, update.toString())
+                .andExpect(status().isBadRequest());
+
+        var emailUpdate = objectMapper.createObjectNode()
+                .put("username", "renamed_" + suffix)
+                .put("email", "existing_" + suffix + "@example.test")
+                .put("currentPassword", "password123");
+        mockMutation(HttpMethod.PUT, "/api/auth/account", currentSession, emailUpdate.toString())
+                .andExpect(status().isBadRequest());
+        var currentSettings = mockMvc.perform(get("/api/auth/account").cookie(sessionCookie(currentSession)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("current_" + suffix, read(currentSettings).get("username").asText());
+        assertEquals("current_" + suffix + "@example.test", read(currentSettings).get("email").asText());
+        mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(existingSession)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void usernameUniquenessMatchesWholeNameRatherThanPrefix() throws Exception {
+        register("Test");
+        var newUser = register("Test12345");
+        var currentUser = mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(newUser)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("test12345", read(currentUser).get("username").asText());
+
+        var duplicate = objectMapper.createObjectNode()
+                .put("username", "test")
+                .put("email", "duplicate-test@example.test")
+                .put("password", "password123")
+                .put("displayName", "Duplicate Test");
+        var response = mockMutation(HttpMethod.POST, "/api/auth/register", null, duplicate.toString())
+                .andExpect(status().isBadRequest())
+                .andReturn();
+        assertEquals("Nazwa użytkownika \"test\" jest już zajęta",
+                read(response).get("message").asText());
+    }
+
+    @Test
+    void notifiesExistingUsersWhenAnAccountJoinsAndAllowsMarkingNotificationRead() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var existingUser = register("existing_" + suffix);
+        var newUser = register("new_user_" + suffix);
+
+        var received = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(existingUser)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(received).size());
+        var notification = read(received).get(0);
+        assertEquals("NEW_USER_JOINED", notification.get("type").asText());
+        assertEquals("new_user_" + suffix, notification.get("user").get("username").asText());
+        assertTrue(!notification.get("read").asBoolean());
+
+        var ownNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(newUser)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(ownNotifications).size());
+
+        mockMutation(HttpMethod.POST, "/api/notifications/" + notification.get("id").asLong() + "/read",
+                existingUser, "{}").andExpect(status().isOk());
+        var updated = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(existingUser)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(updated).size());
+    }
+
+    @Test
+    void clearsNotificationsOnlyForTheAuthenticatedUser() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var firstUser = register("first_" + suffix);
+        var secondUser = register("second_" + suffix);
+        register("third_" + suffix);
+
+        var firstNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(firstUser)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var secondNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(secondUser)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(2, read(firstNotifications).size());
+        assertEquals(1, read(secondNotifications).size());
+
+        mockMutation(HttpMethod.DELETE, "/api/notifications", firstUser, "")
+                .andExpect(status().isNoContent());
+
+        var cleared = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(firstUser)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var otherUserNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(secondUser)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(cleared).size());
+        assertEquals(1, read(otherUserNotifications).size());
+    }
+
+    @Test
+    void storesPushSubscriptionsForTheirAuthenticatedOwnerOnly() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var firstUser = register("push_first_" + suffix);
+        var secondUser = register("push_second_" + suffix);
+        var endpoint = "https://fcm.googleapis.com/fcm/send/" + suffix;
+        var subscription = objectMapper.createObjectNode()
+                .put("endpoint", endpoint)
+                .set("keys", objectMapper.createObjectNode()
+                        .put("p256dh", "AQIDBA")
+                        .put("auth", "BQYHCA"));
+        var body = objectMapper.writeValueAsString(subscription);
+
+        mockMutation(HttpMethod.PUT, "/api/push/subscriptions", firstUser, body)
+                .andExpect(status().isNoContent());
+        mockMutation(HttpMethod.PUT, "/api/push/subscriptions", secondUser, body)
+                .andExpect(status().isNoContent());
+        assertEquals(1, pushSubscriptions.count());
+        assertEquals("push_second_" + suffix,
+                pushSubscriptions.findByEndpoint(endpoint).orElseThrow().getUser().getUsername());
+
+        var deleteBody = objectMapper.createObjectNode().put("endpoint", endpoint).toString();
+        mockMutation(HttpMethod.DELETE, "/api/push/subscriptions/current", firstUser, deleteBody)
+                .andExpect(status().isNoContent());
+        assertEquals(1, pushSubscriptions.count());
+
+        mockMutation(HttpMethod.DELETE, "/api/push/subscriptions/current", secondUser, deleteBody)
+                .andExpect(status().isNoContent());
+        assertEquals(0, pushSubscriptions.count());
+
+        var invalidEndpoint = objectMapper.createObjectNode()
+                .put("endpoint", "http://127.0.0.1/internal")
+                .set("keys", objectMapper.createObjectNode()
+                        .put("p256dh", "AQIDBA")
+                        .put("auth", "BQYHCA"));
+        mockMutation(HttpMethod.PUT, "/api/push/subscriptions", firstUser,
+                objectMapper.writeValueAsString(invalidEndpoint))
+                .andExpect(status().isBadRequest());
+
+        var appleEndpoint = "https://web.push.apple.com/" + suffix;
+        var appleSubscription = objectMapper.createObjectNode()
+                .put("endpoint", appleEndpoint)
+                .set("keys", objectMapper.createObjectNode()
+                        .put("p256dh", "AQIDBA")
+                        .put("auth", "BQYHCA"));
+        mockMutation(HttpMethod.PUT, "/api/push/subscriptions", firstUser,
+                objectMapper.writeValueAsString(appleSubscription))
+                .andExpect(status().isNoContent());
+        assertEquals(appleEndpoint, pushSubscriptions.findByEndpoint(appleEndpoint)
+                .orElseThrow().getEndpoint());
+
+        var wrongAppleHost = objectMapper.createObjectNode()
+                .put("endpoint", "https://apple.com/" + suffix)
+                .set("keys", objectMapper.createObjectNode()
+                        .put("p256dh", "AQIDBA")
+                        .put("auth", "BQYHCA"));
+        mockMutation(HttpMethod.PUT, "/api/push/subscriptions", firstUser,
+                objectMapper.writeValueAsString(wrongAppleHost))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void storesAndTogglesChatReactionsForConversationParticipants() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceUsername = "reaction_alice_" + suffix;
+        var bobUsername = "reaction_bob_" + suffix;
+        var alice = register(aliceUsername);
+        var bob = register(bobUsername);
+
+        var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var invitationId = read(invitation).get("id").asLong();
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + invitationId + "/accept", bob, "{}")
+                .andExpect(status().isOk());
+
+        var opened = mockMutation(HttpMethod.POST, "/api/chats/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var conversationId = read(opened).get("id").asLong();
+        var conversation = conversations.findById(conversationId).orElseThrow();
+        var sender = users.findByUsernameIgnoreCase(aliceUsername).orElseThrow();
+        var message = chatMessages.save(new ChatMessage(conversation, sender, "Hello!"));
+        var reactionUrl = "/api/chats/" + conversationId + "/messages/" + message.getId() + "/reactions";
+        var reactionBody = objectMapper.createObjectNode().put("emoji", "❤️").toString();
+
+        var aliceReaction = mockMutation(HttpMethod.POST, reactionUrl, alice, reactionBody)
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(aliceReaction).get("reactions").get(0).get("usernames").size());
+        assertEquals(aliceUsername,
+                read(aliceReaction).get("reactions").get(0).get("usernames").get(0).asText());
+
+        var bobReaction = mockMutation(HttpMethod.POST, reactionUrl, bob, reactionBody)
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(2, read(bobReaction).get("reactions").get(0).get("usernames").size());
+
+        var bobRemovedReaction = mockMutation(HttpMethod.POST, reactionUrl, bob, reactionBody)
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(bobRemovedReaction).get("reactions").get(0).get("usernames").size());
+
+        var history = mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("❤️", read(history).get("messages").get(0).get("reactions").get(0).get("emoji").asText());
+
+        var unsupportedReaction = objectMapper.createObjectNode().put("emoji", "🔥").toString();
+        mockMutation(HttpMethod.POST, reactionUrl, alice, unsupportedReaction)
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void marksIncomingMessagesDisplayedForTheConversationReader() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceUsername = "read_alice_" + suffix;
+        var bobUsername = "read_bob_" + suffix;
+        var alice = register(aliceUsername);
+        var bob = register(bobUsername);
+
+        var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var requestId = read(invitation).get("id").asLong();
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + requestId + "/accept", bob, "{}")
+                .andExpect(status().isOk());
+        var opened = mockMutation(HttpMethod.POST, "/api/chats/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var conversationId = read(opened).get("id").asLong();
+        var conversation = conversations.findById(conversationId).orElseThrow();
+        var aliceAccount = users.findByUsernameIgnoreCase(aliceUsername).orElseThrow();
+        var bobAccount = users.findByUsernameIgnoreCase(bobUsername).orElseThrow();
+        var fromAlice = chatMessages.save(new ChatMessage(conversation, aliceAccount, "Cześć"));
+        var fromBob = chatMessages.save(new ChatMessage(conversation, bobAccount, "Hej"));
+
+        var bobRead = mockMutation(HttpMethod.POST, "/api/chats/" + conversationId + "/read", bob, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(bobRead).size());
+        assertEquals(aliceUsername, read(bobRead).get(0).get("senderUsername").asText());
+        assertTrue(!read(bobRead).get(0).get("displayedAt").isNull());
+
+        var aliceHistory = mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var aliceMessages = read(aliceHistory).get("messages");
+        var aliceMessageView = StreamSupport.stream(aliceMessages.spliterator(), false)
+                .filter(item -> item.get("id").asLong() == fromAlice.getId())
+                .findFirst().orElseThrow();
+        var bobMessageView = StreamSupport.stream(aliceMessages.spliterator(), false)
+                .filter(item -> item.get("id").asLong() == fromBob.getId())
+                .findFirst().orElseThrow();
+        assertTrue(!aliceMessageView.get("displayedAt").isNull());
+        assertTrue(bobMessageView.get("displayedAt").isNull());
+
+        var aliceRead = mockMutation(HttpMethod.POST, "/api/chats/" + conversationId + "/read", alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(bobUsername, read(aliceRead).get(0).get("senderUsername").asText());
+    }
+
+    @Test
+    void loadsChatHistoryInPagesOfTwentyMessages() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceUsername = "page_alice_" + suffix;
+        var bobUsername = "page_bob_" + suffix;
+        var alice = register(aliceUsername);
+        var bob = register(bobUsername);
+
+        var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var requestId = read(invitation).get("id").asLong();
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + requestId + "/accept", bob, "{}")
+                .andExpect(status().isOk());
+        var opened = mockMutation(HttpMethod.POST, "/api/chats/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var conversationId = read(opened).get("id").asLong();
+        var conversation = conversations.findById(conversationId).orElseThrow();
+        var sender = users.findByUsernameIgnoreCase(bobUsername).orElseThrow();
+        for (var index = 1; index <= 45; index++) {
+            chatMessages.save(new ChatMessage(conversation, sender, "Message " + index));
+        }
+
+        var latestPage = mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var latest = read(latestPage);
+        assertEquals(20, latest.get("messages").size());
+        assertTrue(latest.get("hasMore").asBoolean());
+        assertEquals("Message 26", latest.get("messages").get(0).get("content").asText());
+        assertEquals("Message 45", latest.get("messages").get(19).get("content").asText());
+
+        var cursor = latest.get("messages").get(0).get("id").asLong();
+        var olderPage = mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
+                        .param("beforeMessageId", Long.toString(cursor))
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var older = read(olderPage);
+        assertEquals(20, older.get("messages").size());
+        assertTrue(older.get("hasMore").asBoolean());
+        assertEquals("Message 6", older.get("messages").get(0).get("content").asText());
+        assertEquals("Message 25", older.get("messages").get(19).get("content").asText());
+
+        var finalCursor = older.get("messages").get(0).get("id").asLong();
+        var oldestPage = mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
+                        .param("beforeMessageId", Long.toString(finalCursor))
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        var oldest = read(oldestPage);
+        assertEquals(5, oldest.get("messages").size());
+        assertTrue(!oldest.get("hasMore").asBoolean());
+        assertEquals("Message 1", oldest.get("messages").get(0).get("content").asText());
+        assertEquals("Message 5", oldest.get("messages").get(4).get("content").asText());
+    }
+
+    @Test
+    void managesOwnPostsAndSharesThemOnlyWithFriends() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceUsername = "post_alice_" + suffix;
+        var bobUsername = "post_bob_" + suffix;
+        var outsiderUsername = "post_outsider_" + suffix;
+        var alice = register(aliceUsername);
+        var bob = register(bobUsername);
+        var outsider = register(outsiderUsername);
+        var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        mockMutation(HttpMethod.POST,
+                "/api/friend-requests/" + read(invitation).get("id").asLong() + "/accept", bob, "{}")
+                .andExpect(status().isOk());
+
+        var created = mockMultipartMutation(
+                HttpMethod.POST,
+                "/api/posts",
+                alice,
+                Map.of("content", "Wpis ze zdjęciem"),
+                pngImage())
+                .andExpect(status().isOk())
+                .andReturn();
+        var post = read(created);
+        var postId = post.get("id").asLong();
+        assertEquals(aliceUsername, post.get("author").get("username").asText());
+        assertEquals("Wpis ze zdjęciem", post.get("content").asText());
+        assertTrue(post.get("imageUrl").asText().contains("/api/posts/" + postId + "/image"));
+        assertEquals(post.get("createdAt").asText(), post.get("updatedAt").asText());
+
+        var bobFeed = mockMvc.perform(get("/api/posts").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(bobFeed).size());
+        var feedPost = read(bobFeed).get(0);
+        assertEquals(0, feedPost.get("likeCount").asInt());
+        assertEquals(0, feedPost.get("commentCount").asInt());
+        assertTrue(!feedPost.get("likedByCurrentUser").asBoolean());
+
+        var liked = mockMutation(HttpMethod.PUT, "/api/posts/" + postId + "/like", bob, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(liked).get("likeCount").asInt());
+        assertTrue(read(liked).get("likedByCurrentUser").asBoolean());
+        var likers = mockMvc.perform(get("/api/posts/" + postId + "/likes").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(likers).size());
+        assertEquals(bobUsername, read(likers).get(0).get("username").asText());
+        var repeatedLike = mockMutation(HttpMethod.PUT, "/api/posts/" + postId + "/like", bob, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(repeatedLike).get("likeCount").asInt());
+
+        var commentBody = objectMapper.createObjectNode().put("content", "  Świetny wpis!  ");
+        var addedComment = mockMutation(
+                HttpMethod.POST, "/api/posts/" + postId + "/comments", bob, commentBody.toString())
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("Świetny wpis!", read(addedComment).get("content").asText());
+        assertEquals(bobUsername, read(addedComment).get("author").get("username").asText());
+        var comments = mockMvc.perform(get("/api/posts/" + postId + "/comments")
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("Świetny wpis!", read(comments).get("comments").get(0).get("content").asText());
+        var commentId = read(comments).get("comments").get(0).get("id").asLong();
+        assertEquals(0, read(comments).get("comments").get(0).get("likeCount").asInt());
+        var likedComment = mockMutation(
+                HttpMethod.PUT, "/api/posts/" + postId + "/comments/" + commentId + "/like", alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(likedComment).get("likeCount").asInt());
+        assertTrue(read(likedComment).get("likedByCurrentUser").asBoolean());
+        var repeatedCommentLike = mockMutation(
+                HttpMethod.PUT, "/api/posts/" + postId + "/comments/" + commentId + "/like", alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(repeatedCommentLike).get("likeCount").asInt());
+        var commentsWithLike = mockMvc.perform(get("/api/posts/" + postId + "/comments")
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(read(commentsWithLike).get("comments").get(0).get("likedByCurrentUser").asBoolean());
+
+        var feedAfterComment = mockMvc.perform(get("/api/posts").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(feedAfterComment).get(0).get("commentCount").asInt());
+        mockMutation(HttpMethod.PUT, "/api/posts/" + postId + "/like", outsider, "{}")
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/posts/" + postId + "/likes").cookie(sessionCookie(outsider)))
+                .andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.POST, "/api/posts/" + postId + "/comments", outsider, commentBody.toString())
+                .andExpect(status().isBadRequest());
+        mockMutation(
+                HttpMethod.PUT,
+                "/api/posts/" + postId + "/comments/" + commentId + "/like",
+                outsider,
+                "{}").andExpect(status().isBadRequest());
+
+        var unlikedComment = mockMutation(
+                HttpMethod.DELETE,
+                "/api/posts/" + postId + "/comments/" + commentId + "/like",
+                alice,
+                "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(unlikedComment).get("likeCount").asInt());
+        assertTrue(!read(unlikedComment).get("likedByCurrentUser").asBoolean());
+
+        var unliked = mockMutation(HttpMethod.DELETE, "/api/posts/" + postId + "/like", bob, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(unliked).get("likeCount").asInt());
+        assertTrue(!read(unliked).get("likedByCurrentUser").asBoolean());
+        var noLikers = mockMvc.perform(get("/api/posts/" + postId + "/likes").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(noLikers).size());
+
+        var ownPosts = mockMvc.perform(get("/api/posts/users/" + users.findByUsernameIgnoreCase(aliceUsername)
+                        .orElseThrow().getId()).cookie(sessionCookie(bob)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(ownPosts).size());
+        mockMvc.perform(get("/api/posts").cookie(sessionCookie(outsider)))
+                .andExpect(status().isOk())
+                .andExpect(result -> assertEquals(0, read(result).size()));
+        mockMvc.perform(get("/api/posts/" + postId + "/image").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk())
+                .andExpect(result -> assertEquals("image/png", result.getResponse().getContentType()));
+        mockMvc.perform(get("/api/posts/" + postId + "/image").cookie(sessionCookie(outsider)))
+                .andExpect(status().isBadRequest());
+
+        var updated = mockMultipartMutation(
+                HttpMethod.PUT,
+                "/api/posts/" + postId,
+                alice,
+                Map.of("content", "Zmieniony wpis"),
+                new MockMultipartFile[0])
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals("Zmieniony wpis", read(updated).get("content").asText());
+        assertTrue(read(updated).get("imageUrl").asText().contains("/image"));
+
+        var imageRemoved = mockMultipartMutation(
+                HttpMethod.PUT,
+                "/api/posts/" + postId,
+                alice,
+                Map.of("content", "Wpis bez zdjęcia", "removeImage", "true"),
+                new MockMultipartFile[0])
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(read(imageRemoved).get("imageUrl").isNull());
+
+        mockMultipartMutation(
+                HttpMethod.POST, "/api/posts", alice, Map.of("content", ""), new MockMultipartFile[0])
+                .andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.DELETE, "/api/posts/" + postId, bob, "{}")
+                .andExpect(status().isBadRequest());
+        mockMutation(
+                HttpMethod.PUT, "/api/posts/" + postId + "/comments/" + commentId + "/like", bob, "{}")
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.DELETE, "/api/posts/" + postId, alice, "{}")
+                .andExpect(status().isNoContent());
+        assertEquals(0, postCommentLikes.count());
+        var afterDelete = mockMvc.perform(get("/api/posts/users/"
+                        + users.findByUsernameIgnoreCase(aliceUsername).orElseThrow().getId())
+                        .cookie(sessionCookie(alice)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(afterDelete).size());
+    }
+
+    @Test
+    void requiresCsrfTokenForRegistration() throws Exception {
+        var body = objectMapper.createObjectNode()
+                .put("username", "missing_csrf")
+                .put("email", "missing-csrf@example.test")
+                .put("password", "password123")
+                .put("displayName", "Missing CSRF");
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body.toString()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void munioCanModeratePostsAndDeleteUsersButUsersCannotAccessAdminEndpoints() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var admin = register("munio");
+        var targetUsername = "moderated_" + suffix;
+        var target = register(targetUsername);
+        var other = register("other_" + suffix);
+        var adminUser = users.findByUsernameIgnoreCase("munio").orElseThrow();
+        adminUser.setRole(UserRole.ADMIN);
+        users.save(adminUser);
+        var adminId = adminUser.getId();
+        var targetUser = users.findByUsernameIgnoreCase(targetUsername).orElseThrow();
+        var otherUser = users.findByUsernameIgnoreCase("other_" + suffix).orElseThrow();
+
+        var ownProfile = mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(admin)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(read(ownProfile).get("admin").asBoolean());
+        var adminUsers = mockMvc.perform(get("/api/admin/users").cookie(sessionCookie(admin)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(StreamSupport.stream(read(adminUsers).spliterator(), false)
+                .anyMatch(user -> targetUsername.equals(user.get("username").asText())));
+        mockMvc.perform(get("/api/admin/users").cookie(sessionCookie(target)))
+                .andExpect(status().isForbidden());
+
+        var invitation = mockMutation(
+                HttpMethod.POST, "/api/friend-requests/" + otherUser.getUsername(), target, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        mockMutation(
+                HttpMethod.POST,
+                "/api/friend-requests/" + read(invitation).get("id").asLong() + "/accept",
+                other,
+                "{}").andExpect(status().isOk());
+
+        var imagePost = mockMultipartMutation(
+                HttpMethod.POST, "/api/posts", target, Map.of("content", ""), pngImage())
+                .andExpect(status().isOk())
+                .andReturn();
+        var imagePostId = read(imagePost).get("id").asLong();
+        var adminPosts = mockMvc.perform(get("/api/admin/posts").cookie(sessionCookie(admin)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(StreamSupport.stream(read(adminPosts).spliterator(), false)
+                .anyMatch(post -> post.get("id").asLong() == imagePostId));
+        mockMvc.perform(get("/api/posts/" + imagePostId + "/image").cookie(sessionCookie(admin)))
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.DELETE, "/api/admin/posts/" + imagePostId, admin, "{}")
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/posts/" + imagePostId + "/image").cookie(sessionCookie(admin)))
+                .andExpect(status().isBadRequest());
+
+        var targetPost = mockMultipartMutation(
+                HttpMethod.POST, "/api/posts", target, Map.of("content", "Treść do usunięcia"),
+                new MockMultipartFile[0]).andExpect(status().isOk()).andReturn();
+        var targetPostId = read(targetPost).get("id").asLong();
+        var otherPost = mockMultipartMutation(
+                HttpMethod.POST, "/api/posts", other, Map.of("content", "Wpis znajomego"),
+                new MockMultipartFile[0]).andExpect(status().isOk()).andReturn();
+        var otherPostId = read(otherPost).get("id").asLong();
+        mockMutation(HttpMethod.PUT, "/api/posts/" + targetPostId + "/like", other, "{}")
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.PUT, "/api/posts/" + otherPostId + "/like", target, "{}")
+                .andExpect(status().isOk());
+        var targetComment = objectMapper.createObjectNode().put("content", "Komentarz usuwanego");
+        var addedTargetComment = mockMutation(HttpMethod.POST, "/api/posts/" + otherPostId + "/comments",
+                target, targetComment.toString()).andExpect(status().isOk()).andReturn();
+        var targetCommentId = read(addedTargetComment).get("id").asLong();
+        mockMutation(
+                HttpMethod.PUT,
+                "/api/posts/" + otherPostId + "/comments/" + targetCommentId + "/like",
+                admin,
+                "{}").andExpect(status().isOk());
+        var otherComment = mockMutation(HttpMethod.POST, "/api/posts/" + otherPostId + "/comments",
+                other, objectMapper.createObjectNode().put("content", "Komentarz znajomego").toString())
+                .andExpect(status().isOk()).andReturn();
+        mockMutation(
+                HttpMethod.PUT,
+                "/api/posts/" + otherPostId + "/comments/" + read(otherComment).get("id").asLong() + "/like",
+                target,
+                "{}").andExpect(status().isOk());
+        var directConversation = conversations.save(new Conversation(targetUser, otherUser));
+        chatMessages.save(new ChatMessage(directConversation, targetUser, "Wiadomość do usunięcia"));
+        var groupConversation = conversations.save(new Conversation(
+                adminUser,
+                Set.of(targetUser, otherUser, adminUser),
+                "Testowa grupa"));
+        var targetMessage = chatMessages.save(new ChatMessage(groupConversation, targetUser, "Wpis usuniętego"));
+        var remainingMessage = chatMessages.save(new ChatMessage(groupConversation, otherUser, "Wpis pozostałego"));
+        chatMessageReadReceipts.save(new ChatMessageReadReceipt(targetMessage, otherUser, Instant.now()));
+        chatMessageReadReceipts.save(new ChatMessageReadReceipt(remainingMessage, targetUser, Instant.now()));
+
+        mockMutation(HttpMethod.DELETE, "/api/admin/users/" + targetUser.getId(), admin, "{}")
+                .andExpect(status().isNoContent());
+        assertTrue(users.findById(targetUser.getId()).isEmpty());
+        assertEquals(1, chatMessages.count());
+        assertEquals(0, chatMessageReadReceipts.count());
+        assertEquals(0, postLikes.count());
+        assertEquals(1, postComments.count());
+        assertEquals(0, postCommentLikes.count());
+        var remainingPosts = mockMvc.perform(get("/api/admin/posts").cookie(sessionCookie(admin)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(remainingPosts).size());
+        assertEquals(otherPostId, read(remainingPosts).get(0).get("id").asLong());
+        var remainingConversations = mockMvc.perform(get("/api/chats").cookie(sessionCookie(other)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(remainingConversations).size());
+        assertTrue(read(remainingConversations).get(0).get("group").asBoolean());
+        var remainingFriends = mockMvc.perform(get("/api/friends").cookie(sessionCookie(other)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(remainingFriends).size());
+        mockMutation(HttpMethod.DELETE, "/api/admin/users/" + adminId, admin, "{}")
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void logoutClearsCookieWithoutRequiringAnUnexpiredSession() throws Exception {
+        var response = mockMutation(HttpMethod.POST, "/api/auth/logout", null, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var cookieHeader = response.getResponse().getHeaders("Set-Cookie").stream()
+                .filter(value -> value.startsWith(JwtAuthenticationFilter.COOKIE_NAME + "="))
+                .findFirst().orElseThrow();
+
+        assertTrue(cookieHeader.contains("Max-Age=0"));
+    }
+
+    private String register(String username) throws Exception {
+        var requestBody = objectMapper.createObjectNode()
+                .put("username", username)
+                .put("email", username + "@example.test")
+                .put("password", "password123")
+                .put("displayName", username);
+        var result = mockMutation(HttpMethod.POST, "/api/auth/register", null, requestBody.toString())
+                .andExpect(status().isOk())
+                .andReturn();
+        var cookieHeader = result.getResponse().getHeaders("Set-Cookie").stream()
+                .filter(value -> value.startsWith(JwtAuthenticationFilter.COOKIE_NAME + "="))
+                .findFirst().orElseThrow();
+        return cookieHeader.substring(JwtAuthenticationFilter.COOKIE_NAME.length() + 1,
+                cookieHeader.indexOf(';'));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions mockMutation(
+            HttpMethod method, String path, String session, String body) throws Exception {
+        var csrfResult = mockMvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andReturn();
+        var csrfToken = read(csrfResult).get("token").asText();
+        var request = request(method, path)
+                .cookie(new Cookie("XSRF-TOKEN", csrfToken))
+                .header("X-XSRF-TOKEN", csrfToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body);
+        if (session != null) {
+            request.cookie(sessionCookie(session));
+        }
+        return mockMvc.perform(request);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions mockMultipartMutation(
+            HttpMethod method,
+            String path,
+            String session,
+            Map<String, String> parameters,
+            MockMultipartFile... files) throws Exception {
+        var csrfResult = mockMvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andReturn();
+        var csrfToken = read(csrfResult).get("token").asText();
+        var multipartRequest = multipart(path);
+        for (var file : files) {
+            multipartRequest.file(file);
+        }
+        parameters.forEach(multipartRequest::param);
+        multipartRequest.cookie(new Cookie("XSRF-TOKEN", csrfToken))
+                .header("X-XSRF-TOKEN", csrfToken);
+        if (session != null) {
+            multipartRequest.cookie(sessionCookie(session));
+        }
+        if (method != HttpMethod.POST) {
+            multipartRequest.with(request -> {
+                request.setMethod(method.name());
+                return request;
+            });
+        }
+        return mockMvc.perform(multipartRequest);
+    }
+
+    private MockMultipartFile pngImage() throws Exception {
+        var bytes = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", bytes);
+        return new MockMultipartFile("image", "post.png", MediaType.IMAGE_PNG_VALUE, bytes.toByteArray());
+    }
+
+    private Cookie sessionCookie(String value) {
+        return new Cookie(JwtAuthenticationFilter.COOKIE_NAME, value);
+    }
+
+    private JsonNode read(MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsString());
+    }
+}
