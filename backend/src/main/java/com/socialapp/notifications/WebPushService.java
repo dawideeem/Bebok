@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.io.IOException;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.Security;
@@ -103,12 +104,13 @@ public class WebPushService {
         return new PushConfiguration(sender != null, sender == null ? null : publicKey);
     }
 
-    public void notifyNewMessageAfterCommit(UserAccount sender, UserAccount recipient, Long conversationId) {
+    public void notifyNewMessageAfterCommit(
+            UserAccount sender, UserAccount recipient, Long conversationId, String messagePreview) {
         if (this.sender == null) {
             return;
         }
         var delivery = new NewMessageDelivery(
-                recipient.getId(), sender.getDisplayName(), conversationId);
+                recipient.getId(), sender.getDisplayName(), messagePreview, conversationId);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             sendNewMessage(delivery);
             return;
@@ -121,25 +123,83 @@ public class WebPushService {
         });
     }
 
+    public void notifyActivityAfterCommit(
+            UserAccount actor, UserAccount recipient, UserNotification.Type type) {
+        if (sender == null) {
+            return;
+        }
+        var delivery = new ActivityDelivery(
+                recipient.getId(), actor.getDisplayName(), actor.getUsername(), type);
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            sendActivity(delivery);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                sendActivity(delivery);
+            }
+        });
+    }
+
     private void sendNewMessage(NewMessageDelivery delivery) {
-        var payload = createPayload(objectMapper, delivery.senderDisplayName(), delivery.conversationId());
-        var recipientSubscriptions = subscriptions.findAllByUser_Id(delivery.recipientId());
+        var payload = createPayload(
+                objectMapper, delivery.senderDisplayName(), delivery.messagePreview(), delivery.conversationId());
+        sendToUser(delivery.recipientId(), payload);
+    }
+
+    private void sendActivity(ActivityDelivery delivery) {
+        var payload = createActivityPayload(
+                objectMapper, delivery.displayName(), delivery.username(), delivery.type());
+        sendToUser(delivery.recipientId(), payload);
+    }
+
+    private void sendToUser(Long recipientId, String payload) {
+        var recipientSubscriptions = subscriptions.findAllByUser_Id(recipientId);
         if (recipientSubscriptions.isEmpty()) {
-            logger.warn("No Web Push subscriptions found for recipient {}", delivery.recipientId());
+            logger.warn("No Web Push subscriptions found for recipient {}", recipientId);
             return;
         }
         recipientSubscriptions.forEach(subscription -> send(subscription, payload));
     }
 
-    static String createPayload(ObjectMapper objectMapper, String senderDisplayName, Long conversationId) {
+    static String createPayload(
+            ObjectMapper objectMapper, String senderDisplayName, String messagePreview, Long conversationId) {
         var notification = Map.of(
                 "title", "Wiadomość od " + senderDisplayName,
-                "body", "Dotknij, aby otworzyć rozmowę.",
+                "body", messagePreview,
                 "icon", "/icons/icon-192x192.png",
                 "badge", "/icons/icon-96x96.png",
                 "data", Map.of("onActionClick", Map.of("default", Map.of(
                         "operation", "navigateLastFocusedOrOpen",
                         "url", "/?conversationId=" + conversationId))));
+        try {
+            return objectMapper.writeValueAsString(Map.of("notification", notification));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Nie udało się przygotować powiadomienia Web Push", exception);
+        }
+    }
+
+    static String createActivityPayload(
+            ObjectMapper objectMapper, String displayName, String username, UserNotification.Type type) {
+        var title = switch (type) {
+            case NEW_POST -> "Nowy wpis od " + displayName;
+            case NEW_COMMENT -> "Nowy komentarz od " + displayName;
+            default -> throw new IllegalArgumentException("Nieobsługiwany typ powiadomienia o aktywności");
+        };
+        var body = switch (type) {
+            case NEW_POST -> displayName + " opublikował(a) nowy wpis.";
+            case NEW_COMMENT -> displayName + " dodał(a) komentarz.";
+            default -> throw new IllegalArgumentException("Nieobsługiwany typ powiadomienia o aktywności");
+        };
+        var notification = Map.of(
+                "title", title,
+                "body", body,
+                "icon", "/icons/icon-192x192.png",
+                "badge", "/icons/icon-96x96.png",
+                "data", Map.of("onActionClick", Map.of("default", Map.of(
+                        "operation", "navigateLastFocusedOrOpen",
+                        "url", "/?profileUsername=" + URLEncoder.encode(username, StandardCharsets.UTF_8)))));
         try {
             return objectMapper.writeValueAsString(Map.of("notification", notification));
         } catch (JsonProcessingException exception) {
@@ -185,6 +245,11 @@ public class WebPushService {
         }
     }
 
-    private record NewMessageDelivery(Long recipientId, String senderDisplayName, Long conversationId) {
+    private record NewMessageDelivery(
+            Long recipientId, String senderDisplayName, String messagePreview, Long conversationId) {
+    }
+
+    private record ActivityDelivery(
+            Long recipientId, String displayName, String username, UserNotification.Type type) {
     }
 }

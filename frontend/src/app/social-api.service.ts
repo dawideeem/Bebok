@@ -7,6 +7,7 @@ import {
   ChatMessage,
   Conversation,
   FriendRequest,
+  FollowStatus,
   MessageHistoryPage,
   MessageReaction,
   PostComment,
@@ -31,6 +32,21 @@ export class SocialApiService {
 
   getPostsForUser(userId: number): Observable<SocialPost[]> {
     return this.http.get<SocialPost[]>(`/api/posts/users/${userId}`);
+  }
+
+  getUserProfile(username: string): Observable<Profile> {
+    return this.http.get<Profile>(`/api/users/${encodeURIComponent(username)}`);
+  }
+
+  getFollowStatus(userId: number): Observable<FollowStatus> {
+    return this.http.get<FollowStatus>(`/api/users/${userId}/follow`);
+  }
+
+  setProfileFollowed(userId: number, following: boolean): Observable<FollowStatus> {
+    const url = `/api/users/${userId}/follow`;
+    return following
+      ? this.http.put<FollowStatus>(url, {})
+      : this.http.delete<FollowStatus>(url);
   }
 
   setPostLiked(postId: number, liked: boolean): Observable<SocialPost> {
@@ -172,6 +188,12 @@ export class SocialApiService {
     form.set('image', image);
     form.set('content', content);
     return this.http.post<ChatMessage>(`/api/chats/${conversationId}/messages/image`, form);
+  }
+
+  sendChatAudio(conversationId: number, audio: File): Observable<ChatMessage> {
+    const form = new FormData();
+    form.set('audio', audio);
+    return this.http.post<ChatMessage>(`/api/chats/${conversationId}/messages/audio`, form);
   }
 
   markMessagesDisplayed(conversationId: number): Observable<ChatMessage[]> {

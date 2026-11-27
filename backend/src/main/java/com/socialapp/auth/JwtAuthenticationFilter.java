@@ -52,7 +52,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(authentication);
         } catch (JwtException | AuthenticationException | IllegalArgumentException exception) {
             SecurityContextHolder.clearContext();
-            logger.warn("Rejected Bebok session cookie: {}", exception.getClass().getSimpleName());
+            logger.warn("Rejected Bebook session cookie: {}", exception.getClass().getSimpleName());
         }
     }
 }

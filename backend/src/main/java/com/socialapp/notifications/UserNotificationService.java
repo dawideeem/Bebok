@@ -1,5 +1,6 @@
 package com.socialapp.notifications;
 
+import com.socialapp.follow.UserFollowRepository;
 import com.socialapp.user.UserAccount;
 import com.socialapp.user.UserRepository;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -15,13 +16,16 @@ import java.util.List;
 public class UserNotificationService {
     private final UserNotificationRepository notifications;
     private final UserRepository users;
+    private final UserFollowRepository follows;
     private final SimpMessagingTemplate messaging;
     private final WebPushService webPush;
 
     public UserNotificationService(UserNotificationRepository notifications, UserRepository users,
-                                   SimpMessagingTemplate messaging, WebPushService webPush) {
+                                   UserFollowRepository follows, SimpMessagingTemplate messaging,
+                                   WebPushService webPush) {
         this.notifications = notifications;
         this.users = users;
+        this.follows = follows;
         this.messaging = messaging;
         this.webPush = webPush;
     }
@@ -49,7 +53,17 @@ public class UserNotificationService {
         var notification = notifications.save(new UserNotification(
                 recipient, sender, UserNotification.Type.NEW_MESSAGE, null, conversationId, preview));
         deliverAfterCommit(List.of(notification));
-        webPush.notifyNewMessageAfterCommit(sender, recipient, conversationId);
+        webPush.notifyNewMessageAfterCommit(sender, recipient, conversationId, preview);
+    }
+
+    @Transactional
+    public void notifyNewPost(UserAccount author) {
+        notifyFollowers(author, UserNotification.Type.NEW_POST);
+    }
+
+    @Transactional
+    public void notifyNewComment(UserAccount author) {
+        notifyFollowers(author, UserNotification.Type.NEW_COMMENT);
     }
 
     @Transactional(readOnly = true)
@@ -90,6 +104,22 @@ public class UserNotificationService {
                         delivery.username(), "/queue/notifications", delivery.notification()));
             }
         });
+    }
+
+    private void notifyFollowers(UserAccount actor, UserNotification.Type type) {
+        var created = follows.findByFollowed(actor).stream()
+                .map(follow -> follow.getFollower())
+                .filter(recipient -> !recipient.getId().equals(actor.getId()))
+                .map(recipient -> new UserNotification(recipient, actor, type))
+                .toList();
+        if (created.isEmpty()) {
+            return;
+        }
+
+        var saved = notifications.saveAll(created);
+        deliverAfterCommit(saved);
+        saved.forEach(notification -> webPush.notifyActivityAfterCommit(
+                actor, notification.getRecipient(), type));
     }
 
     private record Delivery(String username, UserNotificationView notification) {

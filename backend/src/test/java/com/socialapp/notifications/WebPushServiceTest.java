@@ -29,13 +29,29 @@ class WebPushServiceTest {
     void notificationClickNavigatesToTheConversationInTheExistingApp() throws Exception {
         var objectMapper = new ObjectMapper();
         var notification = objectMapper.readTree(
-                WebPushService.createPayload(objectMapper, "Bea", 42L)).path("notification");
+                WebPushService.createPayload(objectMapper, "Bea", "Do zobaczenia!", 42L)).path("notification");
 
+        assertEquals("Wiadomość od Bea", notification.path("title").asText());
+        assertEquals("Do zobaczenia!", notification.path("body").asText());
         assertEquals(
                 "navigateLastFocusedOrOpen",
                 notification.path("data").path("onActionClick").path("default").path("operation").asText());
         assertEquals(
                 "/?conversationId=42",
+                notification.path("data").path("onActionClick").path("default").path("url").asText());
+    }
+
+    @Test
+    void activityNotificationClickNavigatesToTheFollowedProfile() throws Exception {
+        var objectMapper = new ObjectMapper();
+        var notification = objectMapper.readTree(WebPushService.createActivityPayload(
+                        objectMapper, "Bea", "bea", UserNotification.Type.NEW_POST))
+                .path("notification");
+
+        assertEquals("Nowy wpis od Bea", notification.path("title").asText());
+        assertEquals("Bea opublikował(a) nowy wpis.", notification.path("body").asText());
+        assertEquals(
+                "/?profileUsername=bea",
                 notification.path("data").path("onActionClick").path("default").path("url").asText());
     }
 }

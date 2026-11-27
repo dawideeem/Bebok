@@ -2,10 +2,12 @@ import { DatePipe, DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
+  DestroyRef,
   ElementRef,
   afterNextRender,
   afterRenderEffect,
   computed,
+  effect,
   inject,
   signal,
   viewChild,
@@ -59,6 +61,8 @@ const matchingPasswords: ValidatorFn = (control: AbstractControl): ValidationErr
 const PUSH_DETACH_BEFORE_LOGOUT_TIMEOUT_MS = 2000;
 
 const POST_SAVE_TIMEOUT_MS = 30_000;
+const MAX_VOICE_RECORDING_SECONDS = 120;
+const MAX_VOICE_MESSAGE_BYTES = 5 * 1024 * 1024;
 
 @Component({
   imports: [
@@ -84,12 +88,14 @@ export class App {
   readonly auth = inject(AuthService);
   readonly realtime = inject(ChatRealtimeService);
   readonly pushNotifications = inject(PushNotificationService);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly imageCompression = inject(ImageCompressionService);
   private readonly document = inject(DOCUMENT);
   private readonly api = inject(SocialApiService);
   private readonly formBuilder = inject(FormBuilder);
 
   readonly activePanel = signal<Panel>('home');
+  private readonly documentVisible = signal(false);
   readonly theme = signal<ThemePreference>('light');
   readonly authReady = signal(false);
   readonly sessionError = signal('');
@@ -105,11 +111,17 @@ export class App {
   readonly reactionPickerMessageId = signal<number | null>(null);
   readonly pendingReactionMessageIds = signal<Set<number>>(new Set());
   readonly sendingImage = signal(false);
+  readonly recordingVoice = signal(false);
+  readonly recordingVoiceSeconds = signal(0);
+  readonly sendingVoice = signal(false);
   readonly loadingOlderMessages = signal(false);
   readonly hasOlderMessages = signal(false);
   readonly realtimeError = signal('');
   readonly notifications = signal<AppNotification[]>([]);
   readonly clearingNotifications = signal(false);
+  readonly viewedProfileFollowed = signal(false);
+  readonly followStatusLoading = signal(false);
+  readonly followMutationPending = signal(false);
   readonly accountSettingsLoading = signal(false);
   readonly adminUsers = signal<AdminUser[]>([]);
   readonly adminPosts = signal<SocialPost[]>([]);
@@ -158,6 +170,8 @@ export class App {
       null,
   );
   private profilePostsRequestId = 0;
+  private profileReturnPanel: Panel = 'home';
+  private followStatusRequestId = 0;
   private accountSettingsLoaded = false;
   private realtimeHasConnected = false;
   readonly groupName = this.formBuilder.nonNullable.control('', [Validators.maxLength(60)]);
@@ -167,6 +181,13 @@ export class App {
   private typingConversationId?: number;
   private previousMessageScrollHeight = 0;
   private shouldStickToMessageBottom = true;
+  private voiceRecorder: MediaRecorder | null = null;
+  private voiceStream: MediaStream | null = null;
+  private voiceChunks: Blob[] = [];
+  private voiceRecordingTimer?: ReturnType<typeof setInterval>;
+  private voiceRecordingStartedAt = 0;
+  private voiceConversationId: number | null = null;
+  private voiceShouldSend = false;
   readonly messageEmojis = [
     { value: '😀', label: 'Uśmiech' },
     { value: '😃', label: 'Radość' },
@@ -268,6 +289,23 @@ export class App {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => this.cancelVoiceRecording());
+    effect(() => {
+      const conversationId =
+        this.activePanel() === 'chat' && this.documentVisible()
+          ? (this.selectedConversation()?.id ?? null)
+          : null;
+      this.realtime.setActiveConversation(conversationId);
+    });
+    effect(() => {
+      const conversationId = this.selectedConversation()?.id ?? null;
+      if (
+        this.recordingVoice() &&
+        (this.activePanel() !== 'chat' || this.voiceConversationId !== conversationId)
+      ) {
+        this.cancelVoiceRecording();
+      }
+    });
     afterRenderEffect(() => {
       const scrollKey = this.messageScrollKey();
       if (scrollKey === this.lastMessageScrollKey) {
@@ -286,6 +324,13 @@ export class App {
       }
     });
     afterNextRender(() => {
+      const updateVisibility = () =>
+        this.documentVisible.set(this.document.visibilityState === 'visible');
+      updateVisibility();
+      this.document.addEventListener('visibilitychange', updateVisibility);
+      this.destroyRef.onDestroy(() =>
+        this.document.removeEventListener('visibilitychange', updateVisibility),
+      );
       this.restoreNotificationSoundPreference();
       this.restoreLastThemePreference();
       this.restoreSession();
@@ -632,6 +677,17 @@ export class App {
 
   profilePresenceLabel(profile: Profile): string {
     return profile.online ? this.presenceLabel(profile.availability) : 'Offline';
+  }
+
+  staggerDelay(index: number): number {
+    return Math.min(index, 6) * 22;
+  }
+
+  canViewProfilePosts(profile: Profile): boolean {
+    return (
+      profile.id === this.auth.currentUser()?.id ||
+      this.friends().some((friend) => friend.id === profile.id)
+    );
   }
 
   private friendSortPriority(profile: Profile): number {
@@ -1328,7 +1384,13 @@ export class App {
   sendMessage(): void {
     const conversation = this.selectedConversation();
     const content = this.messageForm.controls.content.value.trim();
-    if (!conversation || !content || this.messageForm.invalid) {
+    if (
+      !conversation ||
+      !content ||
+      this.messageForm.invalid ||
+      this.recordingVoice() ||
+      this.sendingVoice()
+    ) {
       return;
     }
     try {
@@ -1352,7 +1414,7 @@ export class App {
       return;
     }
     const conversation = this.selectedConversation();
-    if (!conversation || this.sendingImage()) {
+    if (!conversation || this.sendingImage() || this.recordingVoice() || this.sendingVoice()) {
       return;
     }
 
@@ -1374,6 +1436,176 @@ export class App {
           this.fail(error);
         },
       });
+  }
+
+  async startVoiceRecording(): Promise<void> {
+    const conversation = this.selectedConversation();
+    if (!conversation || this.sendingImage() || this.sendingVoice() || this.recordingVoice()) {
+      return;
+    }
+    if (
+      typeof MediaRecorder === 'undefined' ||
+      typeof navigator.mediaDevices?.getUserMedia !== 'function'
+    ) {
+      this.errorMessage.set('Ta przeglądarka nie obsługuje nagrywania głosówek.');
+      return;
+    }
+
+    this.errorMessage.set('');
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (this.selectedConversation()?.id !== conversation.id) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      const supportedTypes = [
+        'audio/mp4;codecs=mp4a.40.2',
+        'audio/webm;codecs=opus',
+        'audio/ogg;codecs=opus',
+        'audio/mp4',
+        'audio/webm',
+      ];
+      const mimeType = supportedTypes.find((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      this.voiceRecorder = recorder;
+      this.voiceStream = stream;
+      this.voiceChunks = [];
+      this.voiceConversationId = conversation.id;
+      this.voiceShouldSend = false;
+      this.recordingVoiceSeconds.set(0);
+      this.recordingVoice.set(true);
+      this.stopTyping();
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) {
+          this.voiceChunks.push(event.data);
+        }
+      };
+      recorder.onerror = () => {
+        this.errorMessage.set('Nagrywanie głosówki zostało przerwane.');
+        this.stopVoiceRecording(false);
+      };
+      recorder.onstop = () => this.completeVoiceRecording(recorder);
+      this.voiceRecordingStartedAt = Date.now();
+      recorder.start(1000);
+      this.voiceRecordingTimer = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - this.voiceRecordingStartedAt) / 1000);
+        this.recordingVoiceSeconds.set(elapsed);
+        if (elapsed >= MAX_VOICE_RECORDING_SECONDS) {
+          this.stopVoiceRecording();
+        }
+      }, 1000);
+    } catch (error: unknown) {
+      stream?.getTracks().forEach((track) => track.stop());
+      this.voiceRecorder = null;
+      this.voiceStream = null;
+      this.voiceChunks = [];
+      this.voiceConversationId = null;
+      this.recordingVoice.set(false);
+      this.clearVoiceRecordingTimer();
+      if (error instanceof DOMException && error.name === 'NotAllowedError') {
+        this.errorMessage.set('Zezwól na dostęp do mikrofonu, aby nagrać głosówkę.');
+      } else {
+        this.fail(error);
+      }
+    }
+  }
+
+  stopVoiceRecording(send = true): void {
+    const recorder = this.voiceRecorder;
+    if (!recorder) {
+      return;
+    }
+    this.voiceShouldSend = send;
+    this.recordingVoice.set(false);
+    this.clearVoiceRecordingTimer();
+    if (recorder.state === 'inactive') {
+      this.completeVoiceRecording(recorder);
+    } else {
+      recorder.stop();
+    }
+  }
+
+  cancelVoiceRecording(): void {
+    this.stopVoiceRecording(false);
+  }
+
+  voiceRecordingDuration(): string {
+    const seconds = this.recordingVoiceSeconds();
+    return `${Math.floor(seconds / 60)
+      .toString()
+      .padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
+  }
+
+  private completeVoiceRecording(recorder: MediaRecorder): void {
+    if (this.voiceRecorder !== recorder) {
+      return;
+    }
+    const chunks = this.voiceChunks;
+    const conversationId = this.voiceConversationId;
+    const shouldSend = this.voiceShouldSend;
+    const mimeType = (recorder.mimeType || chunks.find((chunk) => chunk.type)?.type || '')
+      .split(';', 2)[0]
+      .trim()
+      .toLowerCase();
+    this.voiceRecorder = null;
+    this.voiceChunks = [];
+    this.voiceConversationId = null;
+    this.voiceShouldSend = false;
+    this.recordingVoice.set(false);
+    this.clearVoiceRecordingTimer();
+    this.voiceStream?.getTracks().forEach((track) => track.stop());
+    this.voiceStream = null;
+    if (!shouldSend || conversationId === null) {
+      return;
+    }
+
+    const extension =
+      mimeType === 'audio/webm'
+        ? '.webm'
+        : mimeType === 'audio/ogg'
+          ? '.ogg'
+          : mimeType === 'audio/mp4'
+            ? '.m4a'
+            : null;
+    if (!extension) {
+      this.errorMessage.set('Nieobsługiwany format nagrania. Spróbuj w innej przeglądarce.');
+      return;
+    }
+    const blob = new Blob(chunks, { type: mimeType });
+    if (blob.size === 0) {
+      this.errorMessage.set('Nagranie jest puste. Spróbuj nagrać ponownie.');
+      return;
+    }
+    if (blob.size > MAX_VOICE_MESSAGE_BYTES) {
+      this.errorMessage.set('Głosówka przekracza limit 5 MB.');
+      return;
+    }
+
+    const file = new File([blob], `glosowka${extension}`, { type: mimeType });
+    this.sendingVoice.set(true);
+    this.api.sendChatAudio(conversationId, file).subscribe({
+      next: (message) => {
+        this.realtime.messages.update((messages) =>
+          messages.some((item) => item.id === message.id) ? messages : [...messages, message],
+        );
+        this.sendingVoice.set(false);
+      },
+      error: (error: unknown) => {
+        this.sendingVoice.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  private clearVoiceRecordingTimer(): void {
+    if (this.voiceRecordingTimer) {
+      clearInterval(this.voiceRecordingTimer);
+      this.voiceRecordingTimer = undefined;
+    }
   }
 
   toggleEmojiPicker(): void {
@@ -1501,14 +1733,62 @@ export class App {
   }
 
   openUserProfile(profile: Profile): void {
+    if (this.activePanel() !== 'profile' || this.viewedProfile() === null) {
+      this.profileReturnPanel = this.activePanel();
+    }
     this.stopTyping();
     this.profileEditorOpen.set(false);
     this.statusEditorOpen.set(false);
     this.viewedProfile.set(profile);
+    this.viewedProfileFollowed.set(false);
     this.activePanel.set('profile');
-    this.loadProfilePosts(profile.id);
+    if (this.canViewProfilePosts(profile)) {
+      this.loadProfilePosts(profile.id);
+    } else {
+      this.profilePostsRequestId++;
+      this.profilePosts.set([]);
+    }
+    this.loadFollowStatus(profile);
     this.mobileMenuOpen.set(false);
     this.notificationsOpen.set(false);
+  }
+
+  returnFromUserProfile(): void {
+    const returnPanel = this.profileReturnPanel;
+    this.profileReturnPanel = 'home';
+    this.setActivePanel(returnPanel);
+  }
+
+  toggleViewedProfileFollow(): void {
+    const profile = this.viewedProfile();
+    if (
+      !profile ||
+      profile.id === this.auth.currentUser()?.id ||
+      this.followStatusLoading() ||
+      this.followMutationPending()
+    ) {
+      return;
+    }
+
+    const following = !this.viewedProfileFollowed();
+    this.followMutationPending.set(true);
+    this.api.setProfileFollowed(profile.id, following).subscribe({
+      next: (status) => {
+        this.followMutationPending.set(false);
+        if (this.viewedProfile()?.id === profile.id) {
+          this.viewedProfileFollowed.set(status.following);
+          this.successMessage.set(
+            status.following
+              ? `Obserwujesz ${profile.displayName}.`
+              : `Nie obserwujesz już ${profile.displayName}.`,
+          );
+        }
+      },
+      error: (error: unknown) => {
+        this.followMutationPending.set(false);
+        this.fail(error);
+      },
+    });
   }
 
   markNotificationRead(notification: AppNotification): void {
@@ -1571,6 +1851,8 @@ export class App {
           error: (error: unknown) => this.fail(error),
         });
       }
+    } else if (notification.type === 'NEW_POST' || notification.type === 'NEW_COMMENT') {
+      this.openUserProfile(notification.user);
     }
   }
 
@@ -1582,17 +1864,25 @@ export class App {
         return 'Zaproszenie do znajomych';
       case 'NEW_MESSAGE':
         return 'Nowa wiadomość';
+      case 'NEW_POST':
+        return 'Nowy wpis';
+      case 'NEW_COMMENT':
+        return 'Nowy komentarz';
     }
   }
 
   notificationSummary(notification: AppNotification): string {
     switch (notification.type) {
       case 'NEW_USER_JOINED':
-        return `${notification.user.displayName} dołączył do Beboka.`;
+        return `${notification.user.displayName} dołączył do Bebooka.`;
       case 'FRIEND_REQUEST':
         return `${notification.user.displayName} zaprasza Cię do znajomych.`;
       case 'NEW_MESSAGE':
         return `${notification.user.displayName}: ${notification.messagePreview ?? 'wysłał wiadomość.'}`;
+      case 'NEW_POST':
+        return `${notification.user.displayName} opublikował(a) nowy wpis.`;
+      case 'NEW_COMMENT':
+        return `${notification.user.displayName} dodał(a) komentarz.`;
     }
   }
 
@@ -1682,6 +1972,11 @@ export class App {
       (notification) => this.receiveNotification(notification),
       () => {
         this.realtimeError.set('');
+        this.realtime.setActiveConversation(
+          this.activePanel() === 'chat' && this.documentVisible()
+            ? (this.selectedConversation()?.id ?? null)
+            : null,
+        );
         if (this.realtimeHasConnected) {
           this.refreshSelectedConversationMessages();
         }
@@ -1744,20 +2039,30 @@ export class App {
         void this.pushNotifications.syncForCurrentUser();
         this.loadNotifications();
         this.connectRealtime();
-        const requestedConversationId = new URLSearchParams(window.location.search).get(
-          'conversationId',
-        );
+        const urlParameters = new URLSearchParams(window.location.search);
+        const requestedConversationId = urlParameters.get('conversationId');
+        const requestedProfileUsername = urlParameters.get('profileUsername');
         const requestedConversation = conversations.find(
           (conversation) => conversation.id === Number(requestedConversationId),
         );
-        if (requestedConversationId !== null) {
+        if (requestedConversationId !== null || requestedProfileUsername !== null) {
           const currentUrl = new URL(window.location.href);
-          currentUrl.searchParams.delete('conversationId');
+          if (requestedConversationId !== null) {
+            currentUrl.searchParams.delete('conversationId');
+          }
+          if (requestedProfileUsername !== null) {
+            currentUrl.searchParams.delete('profileUsername');
+          }
           window.history.replaceState(window.history.state, '', currentUrl);
         }
         if (requestedConversation) {
           this.activePanel.set('chat');
           this.selectConversation(requestedConversation);
+        } else if (requestedProfileUsername) {
+          this.api.getUserProfile(requestedProfileUsername).subscribe({
+            next: (profile) => this.openUserProfile(profile),
+            error: (error: unknown) => this.fail(error),
+          });
         } else if (!this.selectedConversation() && conversations.length) {
           this.selectConversation(conversations[0]);
         }
@@ -1868,6 +2173,7 @@ export class App {
   }
 
   private clearDashboard(): void {
+    this.followStatusRequestId++;
     this.accountSettingsLoaded = false;
     this.accountSettingsLoading.set(false);
     this.accountForm.reset();
@@ -1883,6 +2189,10 @@ export class App {
     this.conversations.set([]);
     this.feedPosts.set([]);
     this.profilePosts.set([]);
+    this.viewedProfile.set(null);
+    this.viewedProfileFollowed.set(false);
+    this.followStatusLoading.set(false);
+    this.followMutationPending.set(false);
     this.postComments.set({});
     this.postLikers.set({});
     this.activePostLikerTooltipId.set(null);
@@ -1900,6 +2210,30 @@ export class App {
     this.notificationsOpen.set(false);
     this.mobileMenuOpen.set(false);
     this.realtimeError.set('');
+  }
+
+  private loadFollowStatus(profile: Profile): void {
+    const requestId = ++this.followStatusRequestId;
+    if (profile.id === this.auth.currentUser()?.id) {
+      this.followStatusLoading.set(false);
+      return;
+    }
+
+    this.followStatusLoading.set(true);
+    this.api.getFollowStatus(profile.id).subscribe({
+      next: (status) => {
+        if (requestId === this.followStatusRequestId && this.viewedProfile()?.id === profile.id) {
+          this.viewedProfileFollowed.set(status.following);
+          this.followStatusLoading.set(false);
+        }
+      },
+      error: (error: unknown) => {
+        if (requestId === this.followStatusRequestId) {
+          this.followStatusLoading.set(false);
+          this.fail(error);
+        }
+      },
+    });
   }
 
   private restoreLastThemePreference(): void {
@@ -1942,7 +2276,10 @@ export class App {
     this.notifications.update((items) => [notification, ...items]);
     if (
       this.notificationSoundEnabled() &&
-      (notification.type === 'FRIEND_REQUEST' || notification.type === 'NEW_MESSAGE')
+      (notification.type === 'FRIEND_REQUEST' ||
+        notification.type === 'NEW_MESSAGE' ||
+        notification.type === 'NEW_POST' ||
+        notification.type === 'NEW_COMMENT')
     ) {
       this.playNotificationSound();
     }

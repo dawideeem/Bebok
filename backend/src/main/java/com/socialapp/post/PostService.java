@@ -2,6 +2,7 @@ package com.socialapp.post;
 
 import com.socialapp.friends.Friendship;
 import com.socialapp.friends.FriendshipRepository;
+import com.socialapp.notifications.UserNotificationService;
 import com.socialapp.user.UserAccount;
 import com.socialapp.user.UserRepository;
 import jakarta.transaction.Transactional;
@@ -30,6 +31,7 @@ public class PostService {
     private final UserRepository users;
     private final FriendshipRepository friendships;
     private final PostImageStorageService images;
+    private final UserNotificationService notifications;
 
     public PostService(
             PostRepository posts,
@@ -38,7 +40,8 @@ public class PostService {
             PostCommentLikeRepository commentLikes,
             UserRepository users,
             FriendshipRepository friendships,
-            PostImageStorageService images) {
+            PostImageStorageService images,
+            UserNotificationService notifications) {
         this.posts = posts;
         this.likes = likes;
         this.comments = comments;
@@ -46,6 +49,7 @@ public class PostService {
         this.users = users;
         this.friendships = friendships;
         this.images = images;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -134,7 +138,9 @@ public class PostService {
         if (content.isEmpty() || content.length() > MAX_COMMENT_LENGTH) {
             throw new IllegalArgumentException("Komentarz musi mieć od 1 do 1000 znaków");
         }
-        return PostCommentView.from(comments.save(new PostComment(post, author, content)), 0, false);
+        var savedComment = comments.save(new PostComment(post, author, content));
+        notifications.notifyNewComment(author);
+        return PostCommentView.from(savedComment, 0, false);
     }
 
     @Transactional
@@ -142,7 +148,9 @@ public class PostService {
         var normalizedContent = normalizeContent(content);
         var imagePath = image == null || image.isEmpty() ? null : images.store(image);
         ensureHasContent(normalizedContent, imagePath);
-        return postViews(List.of(posts.save(new Post(author, normalizedContent, imagePath))), author).getFirst();
+        var savedPost = posts.save(new Post(author, normalizedContent, imagePath));
+        notifications.notifyNewPost(author);
+        return postViews(List.of(savedPost), author).getFirst();
     }
 
     @Transactional

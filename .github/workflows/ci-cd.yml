@@ -1,4 +1,4 @@
-name: Bebok CI and Deploy
+name: Bebook CI and Deploy
 
 on:
   pull_request:

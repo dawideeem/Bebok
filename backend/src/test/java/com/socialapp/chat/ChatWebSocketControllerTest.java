@@ -41,4 +41,16 @@ class ChatWebSocketControllerTest {
                         && status.typing()));
         verifyNoMoreInteractions(messaging);
     }
+
+    @Test
+    void reportsTheActiveConversationForTheWebSocketSession() {
+        var user = mock(UserAccount.class);
+        var authentication = mock(Authentication.class);
+        when(authentication.getName()).thenReturn("ada");
+        when(users.requireByUsername("ada")).thenReturn(user);
+
+        controller.activeConversation(new ActiveChatRequest(9L), authentication, "session-1");
+
+        verify(chats).updateActiveConversation(9L, user, "session-1");
+    }
 }

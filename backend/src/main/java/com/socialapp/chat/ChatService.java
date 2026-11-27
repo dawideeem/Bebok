@@ -38,13 +38,14 @@ public class ChatService {
     private final UserRepository users;
     private final UserNotificationService notifications;
     private final ChatImageStorageService images;
+    private final ChatAudioStorageService audio;
     private final UserPresenceService presence;
 
     public ChatService(ConversationRepository conversations, ChatMessageRepository messages,
                        ChatMessageReactionRepository messageReactions,
                        ChatMessageReadReceiptRepository readReceipts,
                        FriendshipRepository friendships, UserRepository users, UserNotificationService notifications,
-                       ChatImageStorageService images, UserPresenceService presence) {
+                       ChatImageStorageService images, ChatAudioStorageService audio, UserPresenceService presence) {
         this.conversations = conversations;
         this.messages = messages;
         this.messageReactions = messageReactions;
@@ -53,6 +54,7 @@ public class ChatService {
         this.users = users;
         this.notifications = notifications;
         this.images = images;
+        this.audio = audio;
         this.presence = presence;
     }
 
@@ -161,6 +163,17 @@ public class ChatService {
         return MessageView.from(message, List.of());
     }
 
+    @Transactional
+    public MessageView sendAudio(Long conversationId, MultipartFile audioFile, UserAccount sender)
+            throws IOException {
+        var conversation = requireConversation(conversationId, sender);
+        ensureConversationFriends(conversation, sender);
+        var audioPath = audio.store(audioFile);
+        var message = messages.save(new ChatMessage(conversation, sender, "", null, audioPath));
+        notifyParticipants(conversation, sender, "🎤 Głosówka");
+        return MessageView.from(message, List.of());
+    }
+
     @Transactional(readOnly = true)
     public Path resolveImage(Long conversationId, Long messageId, UserAccount user) {
         var conversation = requireConversation(conversationId, user);
@@ -171,6 +184,18 @@ public class ChatService {
             throw new IllegalArgumentException("Nie znaleziono zdjęcia");
         }
         return images.resolve(message.getImagePath());
+    }
+
+    @Transactional(readOnly = true)
+    public Path resolveAudio(Long conversationId, Long messageId, UserAccount user) {
+        var conversation = requireConversation(conversationId, user);
+        ensureConversationFriends(conversation, user);
+        var message = messages.findById(messageId)
+                .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono wiadomości"));
+        if (!message.getConversation().getId().equals(conversationId) || message.getAudioPath() == null) {
+            throw new IllegalArgumentException("Nie znaleziono głosówki");
+        }
+        return audio.resolve(message.getAudioPath());
     }
 
     @Transactional
@@ -280,6 +305,14 @@ public class ChatService {
         return conversation.getParticipants().stream().map(UserAccount::getUsername).toList();
     }
 
+    @Transactional(readOnly = true)
+    public void updateActiveConversation(Long conversationId, UserAccount user, String sessionId) {
+        if (conversationId != null) {
+            participantUsernames(conversationId, user);
+        }
+        presence.setActiveConversation(sessionId, user.getUsername(), conversationId);
+    }
+
     private Conversation requireConversation(Long id, UserAccount currentUser) {
         var conversation = conversations.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono rozmowy"));
@@ -306,6 +339,8 @@ public class ChatService {
     private void notifyParticipants(Conversation conversation, UserAccount sender, String content) {
         conversation.getParticipants().stream()
                 .filter(participant -> !participant.getId().equals(sender.getId()))
+                .filter(participant -> !presence.isViewingConversation(
+                        participant.getUsername(), conversation.getId()))
                 .forEach(participant -> notifications.notifyNewMessage(
                         sender, participant, conversation.getId(), content));
     }
@@ -339,8 +374,15 @@ public class ChatService {
                 conversation.getName(),
                 friend,
                 participants,
-                lastMessage.map(message -> message.getContent().isEmpty() && message.getImagePath() != null
-                        ? "📷 Zdjęcie" : message.getContent()).orElse(""),
+                lastMessage.map(message -> {
+                    if (!message.getContent().isEmpty()) {
+                        return message.getContent();
+                    }
+                    if (message.getImagePath() != null) {
+                        return "📷 Zdjęcie";
+                    }
+                    return message.getAudioPath() != null ? "🎤 Głosówka" : "";
+                }).orElse(""),
                 lastMessage.map(ChatMessage::getSentAt).orElse(conversation.getCreatedAt()));
     }
 }

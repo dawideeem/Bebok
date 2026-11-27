@@ -1,15 +1,17 @@
-# Bebok
+# Bebook
 
-Bebok is an early social app MVP built with Angular 22, Angular Material, Java 21, Spring Boot, and PostgreSQL.
+Bebook is an early social app MVP built with Angular 22, Angular Material, Java 21, Spring Boot, and PostgreSQL.
 
 ## MVP features
 
 - Account registration, login, and logout using a secure, HttpOnly JWT cookie.
 - Editable profile with a JPG/PNG avatar.
 - Up to 20 recent-account friend suggestions, user search, and friend invitations (accept/decline).
-- Persistent notifications for new accounts, friend requests, and incoming chat messages, with unread counts and live delivery.
-- Installable PWA with opt-in Web Push alerts for incoming chat messages when the app is in the background.
-- Optional, browser-generated notification sounds (off by default); no audio files or system notification permission required.
+- Follow profiles independently of friendship, with persistent, live notifications for new posts and comments by followed users; following does not grant access to friends-only posts.
+- Persistent notifications for new accounts, friend requests, and incoming messages when the recipient is not viewing that chat, with unread counts and live delivery.
+- Installable PWA with opt-in Web Push alerts for incoming chat messages and activity from followed users.
+- Voice messages in one-to-one and group chats, recorded in the browser up to two minutes and 5 MB.
+- Optional, browser-generated notification sounds (off by default); notification chimes need no separate sound files or system notification permission.
 - Role-protected administrator panel for browsing users and posts, removing accounts, and moderating posts.
 - Manually selected availability (available, AFK, busy, invisible) and a 30-character status message.
 - Session restoration on refresh without flashing the login screen.
@@ -58,7 +60,7 @@ $env:NG_ALLOWED_HOSTS = "localhost,127.0.0.1"
 npm run serve:ssr:frontend
 ```
 
-The production server serves the generated worker files and proxies `/api` and `/ws` to the backend configured by `BACKEND_ORIGIN`. Localhost is treated as a secure context by browsers. Production deployments must use HTTPS. On iPhone, install Bebok to the Home Screen before enabling Web Push.
+The production server serves the generated worker files and proxies `/api` and `/ws` to the backend configured by `BACKEND_ORIGIN`. Localhost is treated as a secure context by browsers. Production deployments must use HTTPS. On iPhone, install Bebook to the Home Screen before enabling Web Push.
 
 ## Administration
 
@@ -93,7 +95,7 @@ $env:PUSH_VAPID_PRIVATE_KEY = "<private key>"
 $env:PUSH_VAPID_SUBJECT = "https://06n6l3tj-4200.eun1.devtunnels.ms"
 ```
 
-Use the current tunnel's HTTPS origin for Dev Tunnel phone tests, and set `FRONTEND_ORIGIN` to the same origin as documented above. For other environments, replace it with a publicly valid `mailto:` address or HTTPS URL; local addresses such as `admin@localhost` are rejected when VAPID keys are configured. Keep the private key secret and stable across restarts; do not commit it. The public key is served to authenticated clients by the backend. Without both keys configured, the PWA still works, but its push controls explain that server-side setup is required. Push alerts contain the sender's display name but not the message text, to avoid exposing message contents on a locked screen.
+Use the current tunnel's HTTPS origin for Dev Tunnel phone tests, and set `FRONTEND_ORIGIN` to the same origin as documented above. For other environments, replace it with a publicly valid `mailto:` address or HTTPS URL; local addresses such as `admin@localhost` are rejected when VAPID keys are configured. Keep the private key secret and stable across restarts; do not commit it. The public key is served to authenticated clients by the backend. Without both keys configured, the PWA still works, but its push controls explain that server-side setup is required. Push alerts contain the sender's display name and a preview of the message (up to 150 characters), which may be visible on a locked screen; alerts are skipped while the recipient is viewing that conversation in a visible session.
 
 Uploaded profile photos are written to `backend/uploads` by default. This is local development storage, not a production object-storage solution. Hibernate schema updates are enabled for the MVP; use managed migrations before production.
 
@@ -108,7 +110,7 @@ The production stack targets an Oracle Cloud ARM64 Ubuntu VM and keeps the app o
 
 ### 1. Prepare the Oracle VM
 
-Create an Always Free `VM.Standard.A1.Flex` instance with an Ubuntu 24.04 ARM64 image, assign a reserved public IPv4 address, and point a DNS A record (for example, `bebok.example.org`) to it. Always Free capacity is not guaranteed and does not include an availability SLA.
+Create an Always Free `VM.Standard.A1.Flex` instance with an Ubuntu 24.04 ARM64 image, assign a reserved public IPv4 address, and point a DNS A record (for example, `bebook.example.org`) to it. Always Free capacity is not guaranteed and does not include an availability SLA.
 
 Install Docker Engine and the Docker Compose plugin using Docker's official Ubuntu instructions. Add the account used for deployment to the `docker` group, then reconnect and verify `docker compose version` works without `sudo`. In the VCN security list or network security group, allow inbound TCP 80 and 443 from the internet; restrict SSH (TCP 22) to trusted IP addresses. Do not open PostgreSQL port 5432.
 

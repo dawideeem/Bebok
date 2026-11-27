@@ -315,10 +315,37 @@ p {
   text-overflow: ellipsis;
 }
 .workspace {
+  position: relative;
   width: min(100%, 92rem);
   min-height: calc(100dvh - 4.5rem);
   margin-inline: auto;
   padding: clamp(1rem, 3vw, 2.5rem);
+}
+.tab-enter {
+  animation: tab-fade-in 180ms ease-out both;
+}
+.list-item-enter {
+  animation: list-fade-in 220ms ease-out both;
+}
+@keyframes tab-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.35rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes list-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 .workspace.chat-workspace {
   min-height: 0;
@@ -353,6 +380,9 @@ p {
 }
 .section-heading > p:last-child {
   margin-bottom: 0;
+}
+.profile-follow-button {
+  margin-left: 0.5rem;
 }
 .admin-page {
   display: grid;
@@ -1049,6 +1079,25 @@ button.post-author {
   padding: 0.7rem 0;
   border-top: 1px solid var(--bebok-border);
 }
+.person-profile-link {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.person-profile-link:focus-visible {
+  border-radius: 0.5rem;
+  outline: 2px solid var(--bebok-purple);
+  outline-offset: 3px;
+}
 .avatar {
   display: grid;
   width: 2.75rem;
@@ -1325,6 +1374,13 @@ button.post-author {
   border-radius: 0.65rem;
   object-fit: contain;
 }
+.message-audio {
+  display: block;
+  width: min(22rem, 70vw);
+  min-width: min(14rem, 42vw);
+  max-width: 100%;
+  margin-bottom: 0.45rem;
+}
 .message-row.mine .message-bubble {
   border-color: var(--bebok-message-mine-border);
   border-radius: 1rem 1rem 0.3rem 1rem;
@@ -1450,6 +1506,25 @@ button.post-author {
   min-width: 2.5rem;
   flex: 0 0 2.5rem;
   padding: 0;
+}
+.composer .chat-voice-toggle {
+  min-width: 2.5rem;
+  flex: 0 0 2.5rem;
+  padding: 0;
+}
+.composer .chat-voice-toggle.recording {
+  color: var(--bebok-danger);
+}
+.composer .chat-voice-cancel {
+  min-width: 2rem;
+  flex: 0 0 2rem;
+  padding: 0;
+}
+.voice-recording-time {
+  align-self: center;
+  color: var(--bebok-danger);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
 }
 .emoji-picker,
 .message-reaction-picker {
@@ -1644,6 +1719,10 @@ button.post-author {
     min-width: 2.4rem;
     flex-basis: 2.4rem;
   }
+  .composer .chat-voice-toggle {
+    min-width: 2.4rem;
+    flex-basis: 2.4rem;
+  }
   .conversation-panel {
     max-height: 13rem;
     border-right: 0;
@@ -1756,7 +1835,6 @@ button.post-author {
   }
 
   .notification-toggle {
-    gap: 0.3rem;
     padding-inline: 0.45rem;
     font-size: 0.78rem;
   }
@@ -1764,7 +1842,7 @@ button.post-author {
   .person-row {
     flex-wrap: wrap;
   }
-  .person-row button {
+  .person-row > button:last-child {
     margin-left: auto;
   }
   .search-row {
@@ -1773,5 +1851,13 @@ button.post-author {
   .search-row button {
     min-height: 3.1rem;
     padding-inline: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-enter,
+  .list-item-enter {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
   }
 }

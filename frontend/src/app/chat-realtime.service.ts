@@ -48,6 +48,9 @@ function isChatMessage(value: unknown): value is ChatMessage {
     (message['imageUrl'] === undefined ||
       message['imageUrl'] === null ||
       typeof message['imageUrl'] === 'string') &&
+    (message['audioUrl'] === undefined ||
+      message['audioUrl'] === null ||
+      typeof message['audioUrl'] === 'string') &&
     Array.isArray(message['reactions']) &&
     message['reactions'].every(isMessageReaction) &&
     Array.isArray(message['readBy']) &&
@@ -110,7 +113,9 @@ function isAppNotification(value: unknown): value is AppNotification {
     typeof notification['id'] === 'number' &&
     (notification['type'] === 'NEW_USER_JOINED' ||
       notification['type'] === 'FRIEND_REQUEST' ||
-      notification['type'] === 'NEW_MESSAGE') &&
+      notification['type'] === 'NEW_MESSAGE' ||
+      notification['type'] === 'NEW_POST' ||
+      notification['type'] === 'NEW_COMMENT') &&
     typeof notification['createdAt'] === 'string' &&
     typeof notification['read'] === 'boolean' &&
     !!user &&
@@ -131,6 +136,8 @@ export class ChatRealtimeService {
   readonly connectionState = signal<'disconnected' | 'connecting' | 'connected'>('disconnected');
   private client?: Client;
   private connectionPromise?: Promise<void>;
+  private activeConversationId: number | null = null;
+  private activeConversationPublished = false;
   private readonly typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly outgoingTypingConversations = new Set<number>();
   private readonly outgoingTypingLastSentAt = new Map<number, number>();
@@ -174,6 +181,7 @@ export class ChatRealtimeService {
         heartbeatOutgoing: 10000,
         onConnect: () => {
           this.connectionState.set('connected');
+          this.activeConversationPublished = false;
           onConnected();
           this.client?.subscribe('/user/queue/messages', (frame) => {
             const message = readMessage(frame);
@@ -225,9 +233,11 @@ export class ChatRealtimeService {
             }
           });
           this.client?.publish({ destination: '/app/presence.sync', body: '{}' });
+          this.publishActiveConversation();
         },
         onWebSocketClose: () => {
           this.connectionState.set('disconnected');
+          this.activeConversationPublished = false;
           this.clearTypingStatuses();
           this.outgoingTypingConversations.clear();
           this.outgoingTypingLastSentAt.clear();
@@ -236,6 +246,7 @@ export class ChatRealtimeService {
           onError('Utracono połączenie z czatem. Trwa ponawianie połączenia.'),
         onStompError: (frame) => {
           this.connectionState.set('disconnected');
+          this.activeConversationPublished = false;
           this.clearTypingStatuses();
           onError(frame.headers['message'] || 'Serwer odrzucił połączenie z czatem');
         },
@@ -299,15 +310,37 @@ export class ChatRealtimeService {
     }
   }
 
+  setActiveConversation(conversationId: number | null): void {
+    if (this.activeConversationId === conversationId && this.activeConversationPublished) {
+      return;
+    }
+    this.activeConversationId = conversationId;
+    this.activeConversationPublished = false;
+    this.publishActiveConversation();
+  }
+
   async disconnect(): Promise<void> {
     await this.connectionPromise;
     await this.client?.deactivate();
     this.client = undefined;
+    this.activeConversationId = null;
+    this.activeConversationPublished = false;
     this.messages.set([]);
     this.outgoingTypingConversations.clear();
     this.outgoingTypingLastSentAt.clear();
     this.clearTypingStatuses();
     this.connectionState.set('disconnected');
+  }
+
+  private publishActiveConversation(): void {
+    if (!this.client?.connected || this.activeConversationPublished) {
+      return;
+    }
+    this.client.publish({
+      destination: '/app/chat.active',
+      body: JSON.stringify({ conversationId: this.activeConversationId }),
+    });
+    this.activeConversationPublished = true;
   }
 
   private updateTypingStatus(status: ChatTypingStatus): void {

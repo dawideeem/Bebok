@@ -3,9 +3,11 @@ package com.socialapp.chat;
 import com.socialapp.user.UserAccount;
 import com.socialapp.user.UserService;
 import jakarta.validation.Valid;
+import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.validation.annotation.Validated;
@@ -41,6 +43,15 @@ public class ChatWebSocketController {
         chats.participantUsernames(request.conversationId(), sender).stream()
                 .filter(username -> !username.equalsIgnoreCase(sender.getUsername()))
                 .forEach(username -> messaging.convertAndSendToUser(username, "/queue/typing", status));
+    }
+
+    @MessageMapping("/chat.active")
+    public void activeConversation(
+            ActiveChatRequest request,
+            Authentication authentication,
+            @Header(SimpMessageHeaderAccessor.SESSION_ID_HEADER) String sessionId) {
+        UserAccount user = users.requireByUsername(authentication.getName());
+        chats.updateActiveConversation(request.conversationId(), user, sessionId);
     }
 
     @MessageExceptionHandler

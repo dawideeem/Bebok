@@ -3,6 +3,7 @@ package com.socialapp;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.socialapp.auth.JwtAuthenticationFilter;
+import com.socialapp.chat.ChatAudioStorageService;
 import com.socialapp.chat.ChatService;
 import com.socialapp.chat.ChatMessage;
 import com.socialapp.chat.ChatMessageRepository;
@@ -33,6 +34,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
+import java.nio.file.Files;
 import java.util.UUID;
 import java.util.Map;
 import java.util.Set;
@@ -40,6 +42,7 @@ import java.time.Instant;
 import java.util.stream.StreamSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -75,6 +78,9 @@ class SocialAppIntegrationTest {
 
     @Autowired
     private ChatService chats;
+
+    @Autowired
+    private ChatAudioStorageService chatAudioStorage;
 
     @Autowired
     private ConversationRepository conversations;
@@ -414,6 +420,78 @@ class SocialAppIntegrationTest {
     }
 
     @Test
+    void followsUsersAndNotifiesFollowersAboutNewPostsAndComments() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var follower = register("follower_" + suffix);
+        var followed = register("followed_" + suffix);
+        var outsider = register("outsider_" + suffix);
+        var followerId = users.findByUsernameIgnoreCase("follower_" + suffix).orElseThrow().getId();
+        var followedId = users.findByUsernameIgnoreCase("followed_" + suffix).orElseThrow().getId();
+
+        mockMutation(HttpMethod.DELETE, "/api/notifications", follower, "");
+        mockMutation(HttpMethod.DELETE, "/api/notifications", followed, "");
+        mockMutation(HttpMethod.DELETE, "/api/notifications", outsider, "");
+
+        var following = mockMutation(
+                HttpMethod.PUT, "/api/users/" + followedId + "/follow", follower, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(read(following).get("following").asBoolean());
+        mockMutation(HttpMethod.PUT, "/api/users/" + followerId + "/follow", follower, "{}")
+                .andExpect(status().isBadRequest());
+
+        var createdPost = mockMultipartMutation(
+                HttpMethod.POST,
+                "/api/posts",
+                followed,
+                Map.of("content", "Nowy wpis obserwowanej osoby"),
+                new MockMultipartFile[0])
+                .andExpect(status().isOk())
+                .andReturn();
+        var postId = read(createdPost).get("id").asLong();
+
+        var postNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(follower)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(1, read(postNotifications).size());
+        assertEquals("NEW_POST", read(postNotifications).get(0).get("type").asText());
+        assertEquals("followed_" + suffix,
+                read(postNotifications).get(0).get("user").get("username").asText());
+        var outsiderNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(outsider)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(outsiderNotifications).size());
+
+        var commentBody = objectMapper.createObjectNode().put("content", "Komentarz obserwowanej osoby");
+        mockMutation(
+                HttpMethod.POST, "/api/posts/" + postId + "/comments", followed, commentBody.toString())
+                .andExpect(status().isOk());
+        var activityNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(follower)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(2, read(activityNotifications).size());
+        assertEquals("NEW_COMMENT", read(activityNotifications).get(0).get("type").asText());
+
+        var unfollowed = mockMutation(
+                HttpMethod.DELETE, "/api/users/" + followedId + "/follow", follower, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        assertTrue(!read(unfollowed).get("following").asBoolean());
+        mockMutation(HttpMethod.DELETE, "/api/notifications", follower, "");
+        mockMultipartMutation(
+                HttpMethod.POST,
+                "/api/posts",
+                followed,
+                Map.of("content", "Wpis po zaprzestaniu obserwowania"),
+                new MockMultipartFile[0])
+                .andExpect(status().isOk());
+        var noNewNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(follower)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(0, read(noNewNotifications).size());
+    }
+
+    @Test
     void clearsNotificationsOnlyForTheAuthenticatedUser() throws Exception {
         var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         var firstUser = register("first_" + suffix);
@@ -605,6 +683,57 @@ class SocialAppIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         assertEquals(bobUsername, read(aliceRead).get(0).get("senderUsername").asText());
+    }
+
+    @Test
+    void uploadsAndPlaysVoiceMessagesOnlyForConversationParticipants() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceUsername = "voice_alice_" + suffix;
+        var bobUsername = "voice_bob_" + suffix;
+        var outsiderUsername = "voice_outsider_" + suffix;
+        var alice = register(aliceUsername);
+        var bob = register(bobUsername);
+        var outsider = register(outsiderUsername);
+
+        var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var requestId = read(invitation).get("id").asLong();
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + requestId + "/accept", bob, "{}")
+                .andExpect(status().isOk());
+        var opened = mockMutation(HttpMethod.POST, "/api/chats/" + bobUsername, alice, "{}")
+                .andExpect(status().isOk())
+                .andReturn();
+        var conversationId = read(opened).get("id").asLong();
+        var audioBytes = new byte[] {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3, 0x01, 0x02};
+        var voice = new MockMultipartFile("audio", "voice.webm", "audio/webm;codecs=opus", audioBytes);
+
+        var uploaded = mockMultipartMutation(
+                HttpMethod.POST, "/api/chats/" + conversationId + "/messages/audio",
+                alice, Map.of(), voice)
+                .andExpect(status().isOk())
+                .andReturn();
+        var voiceMessage = read(uploaded);
+        var messageId = voiceMessage.get("id").asLong();
+        var audioPath = chatMessages.findById(messageId).orElseThrow().getAudioPath();
+        assertEquals("", voiceMessage.get("content").asText());
+        assertEquals("/api/chats/" + conversationId + "/messages/" + messageId + "/audio",
+                voiceMessage.get("audioUrl").asText());
+        try {
+            mockMvc.perform(get(voiceMessage.get("audioUrl").asText()).cookie(sessionCookie(bob)))
+                    .andExpect(status().isOk())
+                    .andExpect(result -> assertEquals("audio/webm", result.getResponse().getContentType()))
+                    .andExpect(result -> assertTrue(java.util.Arrays.equals(
+                            audioBytes, result.getResponse().getContentAsByteArray())));
+            mockMvc.perform(get(voiceMessage.get("audioUrl").asText()).cookie(sessionCookie(outsider)))
+                    .andExpect(status().isBadRequest());
+            var conversationsList = mockMvc.perform(get("/api/chats").cookie(sessionCookie(bob)))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            assertEquals("🎤 Głosówka", read(conversationsList).get(0).get("lastMessage").asText());
+        } finally {
+            Files.deleteIfExists(chatAudioStorage.resolve(audioPath));
+        }
     }
 
     @Test
@@ -869,6 +998,9 @@ class SocialAppIntegrationTest {
         var adminId = adminUser.getId();
         var targetUser = users.findByUsernameIgnoreCase(targetUsername).orElseThrow();
         var otherUser = users.findByUsernameIgnoreCase("other_" + suffix).orElseThrow();
+        mockMutation(
+                HttpMethod.PUT, "/api/users/" + targetUser.getId() + "/follow", other, "{}")
+                .andExpect(status().isOk());
 
         var ownProfile = mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(admin)))
                 .andExpect(status().isOk())
@@ -940,6 +1072,9 @@ class SocialAppIntegrationTest {
                 "{}").andExpect(status().isOk());
         var directConversation = conversations.save(new Conversation(targetUser, otherUser));
         chatMessages.save(new ChatMessage(directConversation, targetUser, "Wiadomość do usunięcia"));
+        var storedVoice = chatAudioStorage.store(new MockMultipartFile(
+                "audio", "voice.webm", "audio/webm", new byte[] {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3}));
+        chatMessages.save(new ChatMessage(directConversation, targetUser, "", null, storedVoice));
         var groupConversation = conversations.save(new Conversation(
                 adminUser,
                 Set.of(targetUser, otherUser, adminUser),
@@ -952,6 +1087,7 @@ class SocialAppIntegrationTest {
         mockMutation(HttpMethod.DELETE, "/api/admin/users/" + targetUser.getId(), admin, "{}")
                 .andExpect(status().isNoContent());
         assertTrue(users.findById(targetUser.getId()).isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> chatAudioStorage.resolve(storedVoice));
         assertEquals(1, chatMessages.count());
         assertEquals(0, chatMessageReadReceipts.count());
         assertEquals(0, postLikes.count());

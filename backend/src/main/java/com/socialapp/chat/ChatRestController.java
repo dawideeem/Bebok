@@ -66,6 +66,17 @@ public class ChatRestController {
         return message;
     }
 
+    @PostMapping(value = "/{conversationId}/messages/audio", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public MessageView sendAudio(@PathVariable Long conversationId,
+                                 @RequestParam("audio") MultipartFile audio,
+                                 @AuthenticationPrincipal UserAccount user) throws IOException {
+        var message = chats.sendAudio(conversationId, audio, user);
+        for (var username : chats.participantUsernames(conversationId, user)) {
+            messaging.convertAndSendToUser(username, "/queue/messages", message);
+        }
+        return message;
+    }
+
     @GetMapping("/{conversationId}/messages/{messageId}/image")
     public ResponseEntity<FileSystemResource> image(@PathVariable Long conversationId,
                                                     @PathVariable Long messageId,
@@ -77,6 +88,23 @@ public class ChatRestController {
                 .contentType(contentType)
                 .cacheControl(CacheControl.noCache())
                 .body(new FileSystemResource(imagePath));
+    }
+
+    @GetMapping("/{conversationId}/messages/{messageId}/audio")
+    public ResponseEntity<FileSystemResource> audio(@PathVariable Long conversationId,
+                                                    @PathVariable Long messageId,
+                                                    @AuthenticationPrincipal UserAccount user) {
+        var audioPath = chats.resolveAudio(conversationId, messageId, user);
+        var filename = audioPath.getFileName().toString().toLowerCase();
+        var contentType = filename.endsWith(".webm")
+                ? MediaType.parseMediaType("audio/webm")
+                : filename.endsWith(".ogg")
+                ? MediaType.parseMediaType("audio/ogg")
+                : MediaType.parseMediaType("audio/mp4");
+        return ResponseEntity.ok()
+                .contentType(contentType)
+                .cacheControl(CacheControl.noCache())
+                .body(new FileSystemResource(audioPath));
     }
 
     @PostMapping("/{conversationId}/read")

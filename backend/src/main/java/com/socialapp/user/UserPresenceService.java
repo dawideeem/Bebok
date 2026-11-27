@@ -19,6 +19,7 @@ public class UserPresenceService {
     private final SimpMessagingTemplate messaging;
     private final ConcurrentHashMap<String, String> usernamesBySession = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Set<String>> sessionsByUsername = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> activeConversationBySession = new ConcurrentHashMap<>();
 
     public UserPresenceService(
             UserRepository users,
@@ -46,6 +47,26 @@ public class UserPresenceService {
         if (username != null) {
             broadcast(username);
         }
+    }
+
+    public synchronized void setActiveConversation(String sessionId, String username, Long conversationId) {
+        if (sessionId == null || !username.equals(usernamesBySession.get(sessionId))) {
+            throw new IllegalArgumentException("Niezarejestrowana sesja czatu");
+        }
+        if (conversationId == null) {
+            activeConversationBySession.remove(sessionId);
+        } else {
+            activeConversationBySession.put(sessionId, conversationId);
+        }
+    }
+
+    public boolean isViewingConversation(String username, Long conversationId) {
+        if (conversationId == null) {
+            return false;
+        }
+        var sessions = sessionsByUsername.get(username);
+        return sessions != null && sessions.stream()
+                .anyMatch(sessionId -> conversationId.equals(activeConversationBySession.get(sessionId)));
     }
 
     @Transactional(readOnly = true)
@@ -80,6 +101,7 @@ public class UserPresenceService {
 
     private synchronized String unregisterSession(String sessionId) {
         var username = usernamesBySession.remove(sessionId);
+        activeConversationBySession.remove(sessionId);
         if (username == null) {
             return null;
         }

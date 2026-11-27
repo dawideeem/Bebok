@@ -1,6 +1,7 @@
 package com.socialapp.admin;
 
 import com.socialapp.chat.ChatImageStorageService;
+import com.socialapp.chat.ChatAudioStorageService;
 import com.socialapp.chat.ChatMessage;
 import com.socialapp.chat.ChatMessageReaction;
 import com.socialapp.chat.ChatMessageReactionRepository;
@@ -10,6 +11,7 @@ import com.socialapp.chat.ChatMessageRepository;
 import com.socialapp.chat.Conversation;
 import com.socialapp.chat.ConversationRepository;
 import com.socialapp.friends.FriendshipRepository;
+import com.socialapp.follow.UserFollowRepository;
 import com.socialapp.notifications.PushSubscriptionRepository;
 import com.socialapp.notifications.UserNotificationRepository;
 import com.socialapp.post.PostCommentRepository;
@@ -38,6 +40,7 @@ public class AdminService {
     private final UserRepository users;
     private final PostRepository posts;
     private final FriendshipRepository friendships;
+    private final UserFollowRepository follows;
     private final UserNotificationRepository notifications;
     private final PushSubscriptionRepository subscriptions;
     private final ConversationRepository conversations;
@@ -50,12 +53,14 @@ public class AdminService {
     private final PostService postService;
     private final PostImageStorageService postImages;
     private final ChatImageStorageService chatImages;
+    private final ChatAudioStorageService chatAudio;
     private final Path userPhotoDirectory;
 
     public AdminService(
             UserRepository users,
             PostRepository posts,
             FriendshipRepository friendships,
+            UserFollowRepository follows,
             UserNotificationRepository notifications,
             PushSubscriptionRepository subscriptions,
             ConversationRepository conversations,
@@ -68,10 +73,12 @@ public class AdminService {
             PostService postService,
             PostImageStorageService postImages,
             ChatImageStorageService chatImages,
+            ChatAudioStorageService chatAudio,
             @Value("${app.upload-dir}") String uploadDirectory) {
         this.users = users;
         this.posts = posts;
         this.friendships = friendships;
+        this.follows = follows;
         this.notifications = notifications;
         this.subscriptions = subscriptions;
         this.conversations = conversations;
@@ -84,6 +91,7 @@ public class AdminService {
         this.postService = postService;
         this.postImages = postImages;
         this.chatImages = chatImages;
+        this.chatAudio = chatAudio;
         this.userPhotoDirectory = Path.of(uploadDirectory).toAbsolutePath().normalize();
     }
 
@@ -128,6 +136,7 @@ public class AdminService {
         deleteCommentsByAuthor(target);
         deleteConversations(target);
         friendships.deleteByRequesterOrRecipient(target, target);
+        follows.deleteByFollowerOrFollowed(target, target);
         notifications.deleteByRecipientOrActor(target, target);
         subscriptions.deleteByUser(target);
         deleteUserPhoto(target);
@@ -206,6 +215,7 @@ public class AdminService {
 
         for (var message : messagesToDelete.values()) {
             chatImages.delete(message.getImagePath());
+            chatAudio.delete(message.getAudioPath());
         }
         messages.deleteAll(messagesToDelete.values());
         messages.flush();

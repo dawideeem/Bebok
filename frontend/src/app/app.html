@@ -2,7 +2,7 @@
   <main class="auth-screen" role="alert">
     <section class="auth-loading">
       <div class="brand-mark" aria-hidden="true">B</div>
-      <p class="eyebrow">Bebok</p>
+      <p class="eyebrow">Bebook</p>
       <p class="muted">{{ sessionError() }}</p>
       <button mat-flat-button color="primary" type="button" (click)="retrySession()">
         Spróbuj ponownie
@@ -13,7 +13,7 @@
   <main class="auth-screen" role="status" aria-live="polite">
     <section class="auth-loading">
       <div class="brand-mark" aria-hidden="true">B</div>
-      <p class="eyebrow">Bebok</p>
+      <p class="eyebrow">Bebook</p>
       <p class="muted">Sprawdzam Twoją sesję…</p>
       <div class="loading-indicator" aria-hidden="true"></div>
     </section>
@@ -23,7 +23,7 @@
     <mat-card class="auth-card">
       <div class="brand-mark" aria-hidden="true">B</div>
       <p class="eyebrow">Miejsce dla Twoich ludzi</p>
-      <h1>Witaj w Beboku</h1>
+      <h1>Witaj w Bebooku</h1>
       <p class="muted">Poznaj znajomych i rozmawiaj na żywo.</p>
 
       <div class="auth-switch" role="group" aria-label="Wybierz formularz">
@@ -106,9 +106,9 @@
   </main>
 } @else {
   <mat-toolbar class="topbar" (keydown.escape)="closeMobileMenu()">
-    <a class="wordmark" href="/" aria-label="Bebok — strona główna" (click)="navigateHome($event)">
+    <a class="wordmark" href="/" aria-label="Bebook — strona główna" (click)="navigateHome($event)">
       <span class="brand-mark small" aria-hidden="true">B</span>
-      <span>Bebok</span>
+      <span>Bebook</span>
     </a>
     <span class="toolbar-spacer"></span>
     <div class="notification-anchor">
@@ -121,7 +121,6 @@
         [attr.aria-label]="'Powiadomienia, nieprzeczytane: ' + unreadNotifications()"
         (click)="toggleNotifications()"
       >
-        <span class="notification-label">Powiadomienia</span>
         <span class="notification-bell" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path>
@@ -185,16 +184,18 @@
               <p aria-live="polite">{{ pushNotifications.status() }}</p>
               @if (pushNotifications.configured() && pushNotifications.serviceWorkerAvailable()) {
                 <p class="push-notification-hint">
-                  Powiadomienia pojawią się po nowej wiadomości; tę opcję włącz osobno na każdym
-                  urządzeniu.
+                  Powiadomienia pojawią się po nowej wiadomości oraz aktywności obserwowanych osób;
+                  tę opcję włącz osobno na każdym urządzeniu.
                 </p>
               }
             </div>
           </div>
-          @for (notification of notifications(); track notification.id) {
+          @for (notification of notifications(); track notification.id; let index = $index) {
             <button
               type="button"
               class="notification-item"
+              animate.enter="list-item-enter"
+              [style.animation-delay.ms]="staggerDelay(index)"
               [class.unread]="!notification.read"
               (click)="openNotification(notification)"
             >
@@ -337,8 +338,12 @@
           @if (postCommentsLoading().has(post.id)) {
             <p class="muted" role="status">Wczytuję komentarze…</p>
           } @else {
-            @for (comment of postComments()[post.id] ?? []; track comment.id) {
-              <article class="post-comment">
+            @for (comment of postComments()[post.id] ?? []; track comment.id; let index = $index) {
+              <article
+                class="post-comment"
+                animate.enter="list-item-enter"
+                [style.animation-delay.ms]="staggerDelay(index)"
+              >
                 <app-profile-avatar
                   [displayName]="comment.author.displayName"
                   [photoUrl]="comment.author.photoUrl"
@@ -406,9 +411,12 @@
       }
     </ng-template>
     @if (activePanel() === 'home') {
-      <section class="feed-page">
+      <section
+        class="feed-page"
+        animate.enter="tab-enter"
+      >
         <header class="section-heading">
-          <p class="eyebrow">Bebok</p>
+          <p class="eyebrow">Bebook</p>
           <h1>Aktualności</h1>
           <p class="muted">Zobacz, co nowego u Ciebie i Twoich znajomych.</p>
         </header>
@@ -465,8 +473,12 @@
         </mat-card>
 
         <section class="post-list" aria-label="Wpisy znajomych">
-          @for (post of feedPosts(); track post.id) {
-            <article class="post-card">
+          @for (post of feedPosts(); track post.id; let index = $index) {
+            <article
+              class="post-card"
+              animate.enter="list-item-enter"
+              [style.animation-delay.ms]="staggerDelay(index)"
+            >
               <header class="post-header">
                 <button type="button" class="post-author" (click)="openUserProfile(post.author)">
                   <app-profile-avatar
@@ -520,14 +532,32 @@
       </section>
     } @else if (activePanel() === 'profile') {
       @if (viewedProfile(); as profile) {
-        <section class="profile-page">
+        <section class="profile-page" animate.enter="tab-enter">
           <header class="section-heading">
-            <p class="eyebrow">Profil znajomego</p>
+            <p class="eyebrow">Profil użytkownika</p>
             <h1>{{ profile.displayName }}</h1>
             <p class="muted">@{{ profile.username }}</p>
-            <button mat-button type="button" (click)="setActivePanel('chat')">
-              Wróć do rozmowy
+            <button mat-button type="button" (click)="returnFromUserProfile()">
+              Wróć
             </button>
+            @if (profile.id !== auth.currentUser()?.id) {
+              <button
+                mat-stroked-button
+                type="button"
+                class="profile-follow-button"
+                [disabled]="followStatusLoading() || followMutationPending()"
+                [attr.aria-pressed]="viewedProfileFollowed()"
+                (click)="toggleViewedProfileFollow()"
+              >
+                @if (followStatusLoading()) {
+                  Sprawdzam...
+                } @else if (viewedProfileFollowed()) {
+                  Przestań obserwować
+                } @else {
+                  Obserwuj
+                }
+              </button>
+            }
           </header>
           <mat-card class="profile-card">
             <div class="profile-photo-wrap public-profile-photo-wrap">
@@ -563,45 +593,53 @@
           </mat-card>
           <section class="profile-posts">
             <h2>Wpisy {{ profile.displayName }}</h2>
-            @for (post of profilePosts(); track post.id) {
-              <article class="post-card">
-                <header class="post-header">
-                  <span class="post-author">
-                    <app-profile-avatar
-                      [displayName]="profile.displayName"
-                      [photoUrl]="profile.photoUrl"
-                    />
-                    <span>
-                      <strong>{{ profile.displayName }}</strong>
-                      <span class="muted">@{{ profile.username }}</span>
+            @if (canViewProfilePosts(profile)) {
+              @for (post of profilePosts(); track post.id; let index = $index) {
+                <article
+                  class="post-card"
+                  animate.enter="list-item-enter"
+                  [style.animation-delay.ms]="staggerDelay(index)"
+                >
+                  <header class="post-header">
+                    <span class="post-author">
+                      <app-profile-avatar
+                        [displayName]="profile.displayName"
+                        [photoUrl]="profile.photoUrl"
+                      />
+                      <span>
+                        <strong>{{ profile.displayName }}</strong>
+                        <span class="muted">@{{ profile.username }}</span>
+                      </span>
                     </span>
-                  </span>
-                  <time [attr.datetime]="post.createdAt">{{
-                    post.createdAt | date: 'medium'
-                  }}</time>
-                </header>
-                @if (post.content) {
-                  <p class="post-content">{{ post.content }}</p>
-                }
-                @if (post.imageUrl) {
-                  <img
-                    class="post-image"
-                    [src]="post.imageUrl"
-                    [alt]="'Zdjęcie dodane przez ' + profile.displayName"
-                  />
-                }
-                <ng-container
-                  [ngTemplateOutlet]="postInteractions"
-                  [ngTemplateOutletContext]="{ $implicit: post }"
-                ></ng-container>
-              </article>
-            } @empty {
-              <p class="muted">Ta osoba nie opublikowała jeszcze wpisów.</p>
+                    <time [attr.datetime]="post.createdAt">{{
+                      post.createdAt | date: 'medium'
+                    }}</time>
+                  </header>
+                  @if (post.content) {
+                    <p class="post-content">{{ post.content }}</p>
+                  }
+                  @if (post.imageUrl) {
+                    <img
+                      class="post-image"
+                      [src]="post.imageUrl"
+                      [alt]="'Zdjęcie dodane przez ' + profile.displayName"
+                    />
+                  }
+                  <ng-container
+                    [ngTemplateOutlet]="postInteractions"
+                    [ngTemplateOutletContext]="{ $implicit: post }"
+                  ></ng-container>
+                </article>
+              } @empty {
+                <p class="muted">Ta osoba nie opublikowała jeszcze wpisów.</p>
+              }
+            } @else {
+              <p class="muted">Wpisy są widoczne tylko dla znajomych.</p>
             }
           </section>
         </section>
       } @else {
-        <section class="profile-page">
+        <section class="profile-page" animate.enter="tab-enter">
           <mat-card class="profile-overview-card">
             <div class="profile-overview-header">
               <div class="profile-overview-identity">
@@ -737,8 +775,12 @@
           </mat-card>
           <section class="profile-posts">
             <h2>Twoje wpisy</h2>
-            @for (post of profilePosts(); track post.id) {
-              <article class="post-card">
+            @for (post of profilePosts(); track post.id; let index = $index) {
+              <article
+                class="post-card"
+                animate.enter="list-item-enter"
+                [style.animation-delay.ms]="staggerDelay(index)"
+              >
                 <header class="post-header">
                   <span class="post-author">
                     <app-profile-avatar
@@ -783,7 +825,7 @@
         </section>
       }
     } @else if (activePanel() === 'people') {
-      <section class="people-page">
+      <section class="people-page" animate.enter="tab-enter">
         <header class="section-heading">
           <p class="eyebrow">Ludzie, których znasz</p>
           <h1>Znajomi</h1>
@@ -795,11 +837,15 @@
               Proponowani znajomi <span class="count">{{ suggestions().length }}</span>
             </h2>
             <p class="muted suggestions-intro">
-              Najnowsze konta w Beboku — wybierz osobę i wyślij zaproszenie.
+              Najnowsze konta w Bebooku — wybierz osobę i wyślij zaproszenie.
             </p>
             <div class="people-list">
-              @for (person of suggestions(); track person.id) {
-                <div class="person-row">
+              @for (person of suggestions(); track person.id; let index = $index) {
+                <div
+                  class="person-row"
+                  animate.enter="list-item-enter"
+                  [style.animation-delay.ms]="staggerDelay(index)"
+                >
                   <app-profile-avatar
                     [displayName]="person.displayName"
                     [photoUrl]="person.photoUrl"
@@ -834,8 +880,12 @@
               <button mat-flat-button color="primary" type="submit">Szukaj</button>
             </form>
             <div class="people-list">
-              @for (person of searchResults(); track person.id) {
-                <div class="person-row">
+              @for (person of searchResults(); track person.id; let index = $index) {
+                <div
+                  class="person-row"
+                  animate.enter="list-item-enter"
+                  [style.animation-delay.ms]="staggerDelay(index)"
+                >
                   <app-profile-avatar
                     [displayName]="person.displayName"
                     [photoUrl]="person.photoUrl"
@@ -861,8 +911,12 @@
           <mat-card class="content-card">
             <h2>Zaproszenia</h2>
             <div class="people-list">
-              @for (request of requests(); track request.id) {
-                <div class="person-row">
+              @for (request of requests(); track request.id; let index = $index) {
+                <div
+                  class="person-row"
+                  animate.enter="list-item-enter"
+                  [style.animation-delay.ms]="staggerDelay(index)"
+                >
                   <app-profile-avatar
                     [displayName]="request.user.displayName"
                     [photoUrl]="request.user.photoUrl"
@@ -906,13 +960,23 @@
               Twoi znajomi <span class="count">{{ friends().length }}</span>
             </h2>
             <div class="people-list">
-              @for (friend of sortedFriends(); track friend.id) {
-                <div class="person-row">
+              @for (friend of sortedFriends(); track friend.id; let index = $index) {
+                <div
+                  class="person-row"
+                  animate.enter="list-item-enter"
+                  [style.animation-delay.ms]="staggerDelay(index)"
+                >
+                <button
+                  type="button"
+                  class="person-profile-link"
+                  [attr.aria-label]="'Otwórz profil: ' + friend.displayName"
+                  (click)="openUserProfile(friend)"
+                >
                   <app-profile-avatar
                     [displayName]="friend.displayName"
                     [photoUrl]="friend.photoUrl"
                   />
-                  <div class="person-copy">
+                  <span class="person-copy">
                     <strong>{{ friend.displayName }}</strong>
                     <span>@{{ friend.username }}</span>
                     <span class="presence-copy" [class.presence-offline]="!friend.online">
@@ -929,7 +993,8 @@
                         · {{ friend.customStatus }}
                       }
                     </span>
-                  </div>
+                  </span>
+                </button>
                   <button mat-stroked-button type="button" (click)="openConversation(friend)">
                     Napisz
                   </button>
@@ -944,11 +1009,11 @@
         </div>
       </section>
     } @else if (activePanel() === 'settings') {
-      <section class="settings-page">
+      <section class="settings-page" animate.enter="tab-enter">
         <header class="section-heading">
           <p class="eyebrow">Twoje preferencje</p>
           <h1>Ustawienia</h1>
-          <p class="muted">Dostosuj wygląd Beboka do siebie.</p>
+          <p class="muted">Dostosuj wygląd Bebooka do siebie.</p>
         </header>
         <mat-card class="content-card theme-settings-card">
           <h2>Motyw</h2>
@@ -1120,7 +1185,7 @@
         </mat-expansion-panel>
       </section>
     } @else if (activePanel() === 'admin' && auth.currentUser()?.admin) {
-      <section class="admin-page">
+      <section class="admin-page" animate.enter="tab-enter">
         <header class="section-heading">
           <p class="eyebrow">Moderacja</p>
           <h1>Panel administratora</h1>
@@ -1151,8 +1216,12 @@
         } @else if (adminTab() === 'users') {
           <mat-card class="content-card admin-list">
             <h2>Wszyscy użytkownicy</h2>
-            @for (user of adminUsers(); track user.id) {
-              <article class="admin-row">
+            @for (user of adminUsers(); track user.id; let index = $index) {
+              <article
+                class="admin-row"
+                animate.enter="list-item-enter"
+                [style.animation-delay.ms]="staggerDelay(index)"
+              >
                 <div class="admin-user-copy">
                   <strong>{{ user.displayName }}</strong>
                   <span>@{{ user.username }} · ID {{ user.id }}</span>
@@ -1178,8 +1247,12 @@
           </mat-card>
         } @else {
           <section class="admin-post-list" aria-label="Wszystkie wpisy">
-            @for (post of adminPosts(); track post.id) {
-              <article class="post-card admin-post-card">
+            @for (post of adminPosts(); track post.id; let index = $index) {
+              <article
+                class="post-card admin-post-card"
+                animate.enter="list-item-enter"
+                [style.animation-delay.ms]="staggerDelay(index)"
+              >
                 <header class="post-header">
                   <div class="admin-post-author">
                     <strong>{{ post.author.displayName }}</strong>
@@ -1220,7 +1293,11 @@
         }
       </section>
     } @else {
-      <section class="chat-layout" aria-label="Wiadomości">
+      <section
+        class="chat-layout"
+        aria-label="Wiadomości"
+        animate.enter="tab-enter"
+      >
         <aside class="conversation-panel" [class.group-creation-active]="groupCreationOpen()">
           <div class="conversation-heading">
             <p class="eyebrow">Twoje rozmowy</p>
@@ -1269,10 +1346,12 @@
             </form>
           }
           <div class="conversation-list">
-            @for (conversation of conversations(); track conversation.id) {
+            @for (conversation of conversations(); track conversation.id; let index = $index) {
               <button
                 class="conversation-item"
                 type="button"
+                animate.enter="list-item-enter"
+                [style.animation-delay.ms]="staggerDelay(index)"
                 [class.selected]="selectedConversation()?.id === conversation.id"
                 (click)="selectConversation(conversation)"
               >
@@ -1411,6 +1490,16 @@
                           (load)="onMessageContentLoaded()"
                         />
                       }
+                      @if (message.audioUrl) {
+                        <audio
+                          class="message-audio"
+                          controls
+                          preload="metadata"
+                          [src]="message.audioUrl"
+                          [attr.aria-label]="'Głosówka od ' + message.senderUsername"
+                          (loadedmetadata)="onMessageContentLoaded()"
+                        ></audio>
+                      }
                       @if (message.content) {
                         <p>{{ message.content }}</p>
                       }
@@ -1540,7 +1629,7 @@
               [formGroup]="messageForm"
               (ngSubmit)="sendMessage()"
               class="composer"
-              [attr.aria-busy]="sendingImage()"
+              [attr.aria-busy]="sendingImage() || recordingVoice() || sendingVoice()"
             >
               <button
                 class="emoji-toggle"
@@ -1549,6 +1638,7 @@
                 aria-label="Wybierz emoji"
                 aria-controls="message-emoji-picker"
                 [attr.aria-expanded]="emojiPickerOpen()"
+                [disabled]="recordingVoice() || sendingVoice()"
                 (click)="toggleEmojiPicker()"
               >
                 😊
@@ -1567,11 +1657,48 @@
                 type="button"
                 aria-label="Wyślij zdjęcie"
                 title="Wyślij zdjęcie (JPG/PNG, maks. 20 MB przed kompresją)"
-                [disabled]="sendingImage()"
+                [disabled]="sendingImage() || recordingVoice() || sendingVoice()"
                 (click)="chatImageInput.click()"
               >
                 📷
               </button>
+              @if (recordingVoice()) {
+                <span class="voice-recording-time" role="status" aria-live="polite">
+                  {{ voiceRecordingDuration() }}
+                </span>
+                <button
+                  class="emoji-toggle chat-voice-cancel"
+                  mat-button
+                  type="button"
+                  aria-label="Anuluj nagrywanie głosówki"
+                  title="Anuluj nagrywanie"
+                  (click)="cancelVoiceRecording()"
+                >
+                  ×
+                </button>
+                <button
+                  class="emoji-toggle chat-voice-toggle recording"
+                  mat-button
+                  type="button"
+                  aria-label="Zakończ nagrywanie i wyślij głosówkę"
+                  title="Zakończ nagrywanie i wyślij"
+                  (click)="stopVoiceRecording()"
+                >
+                  ■
+                </button>
+              } @else {
+                <button
+                  class="emoji-toggle chat-voice-toggle"
+                  mat-button
+                  type="button"
+                  [attr.aria-label]="sendingVoice() ? 'Wysyłanie głosówki' : 'Nagraj głosówkę'"
+                  [title]="sendingVoice() ? 'Wysyłanie głosówki' : 'Nagraj głosówkę (maks. 2 min)'"
+                  [disabled]="sendingImage() || sendingVoice()"
+                  (click)="startVoiceRecording()"
+                >
+                  {{ sendingVoice() ? '…' : '🎙️' }}
+                </button>
+              }
               <mat-form-field appearance="outline">
                 <mat-label>Napisz wiadomość</mat-label>
                 <input
@@ -1580,6 +1707,7 @@
                   formControlName="content"
                   maxlength="2000"
                   autocomplete="off"
+                  [disabled]="recordingVoice() || sendingVoice()"
                   (input)="onMessageInput()"
                 />
               </mat-form-field>
@@ -1587,7 +1715,12 @@
                 mat-flat-button
                 color="primary"
                 type="submit"
-                [disabled]="messageForm.invalid || realtime.connectionState() !== 'connected'"
+                [disabled]="
+                  messageForm.invalid ||
+                  realtime.connectionState() !== 'connected' ||
+                  recordingVoice() ||
+                  sendingVoice()
+                "
               >
                 Wyślij
               </button>

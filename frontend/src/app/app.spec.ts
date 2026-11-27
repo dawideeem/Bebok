@@ -36,8 +36,11 @@ describe('App', () => {
     };
     const socialApi = {
       getProfile: () => of({}),
+      getUserProfile: () => of({}),
       getPosts: () => of([]),
       getPostsForUser: () => of([]),
+      getFollowStatus: () => of({ following: false }),
+      setProfileFollowed: () => of({ following: false }),
       setPostLiked: () => of({}),
       getPostLikers: () => of([]),
       getPostComments: () => of({ comments: [], hasMore: false }),
@@ -56,6 +59,7 @@ describe('App', () => {
       getConversations: () => of([]),
       getMessages: () => of({ messages: [], hasMore: false }),
       sendChatImage: () => of({}),
+      sendChatAudio: () => of({}),
       getNotifications: () => of([]),
       markNotificationRead: () => of({}),
       clearNotifications: () => of(undefined),
@@ -70,6 +74,7 @@ describe('App', () => {
       connect: () => undefined,
       disconnect: async () => undefined,
       send: () => undefined,
+      setActiveConversation: vi.fn(),
       setTyping: vi.fn(),
     };
     const pushNotifications = {
@@ -101,12 +106,12 @@ describe('App', () => {
     }).compileComponents();
   });
 
-  it('renders the Bebok sign-in screen', async () => {
+  it('renders the Bebook sign-in screen', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
 
-    expect(compiled.querySelector('h1')?.textContent).toContain('Witaj w Beboku');
+    expect(compiled.querySelector('h1')?.textContent).toContain('Witaj w Bebooku');
     expect(compiled.querySelector('input[autocomplete="username"]')).toBeTruthy();
   });
 
@@ -792,6 +797,7 @@ describe('App', () => {
       displayedAt: null,
       reactions: [],
       imageUrl: null,
+      audioUrl: null,
       readBy: [],
     };
     const missedMessage: ChatMessage = {
@@ -882,6 +888,7 @@ describe('App', () => {
 
     (fixture.nativeElement.querySelector('.profile-page button') as HTMLButtonElement).click();
     fixture.detectChanges();
+    expect(fixture.componentInstance.activePanel()).toBe('chat');
     (fixture.nativeElement.querySelector('.chat-profile-link') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(fixture.componentInstance.viewedProfile()).toEqual(friend);
@@ -902,6 +909,155 @@ describe('App', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.profile-form')).toBeFalsy();
     expect(fixture.nativeElement.querySelector('.status-form')).toBeTruthy();
+  });
+
+  it('opens a profile by clicking a friend in the friends list', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const friend: Profile = {
+      ...profile,
+      id: 2,
+      username: 'bea',
+      displayName: 'Bea',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getFollowStatus').mockReturnValue(of({ following: false }));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('people');
+    fixture.componentInstance.friends.set([friend]);
+    fixture.detectChanges();
+
+    const profileButton = fixture.nativeElement.querySelector(
+      '.person-profile-link',
+    ) as HTMLButtonElement;
+    expect(profileButton.getAttribute('aria-label')).toBe('Otwórz profil: Bea');
+    profileButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.activePanel()).toBe('profile');
+    expect(fixture.componentInstance.viewedProfile()).toEqual(friend);
+    (fixture.nativeElement.querySelector('.profile-page button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.activePanel()).toBe('people');
+    expect(fixture.componentInstance.viewedProfile()).toBeNull();
+  });
+
+  it('lets the current user follow and unfollow a viewed profile', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const followedProfile: Profile = {
+      ...profile,
+      id: 2,
+      username: 'bea',
+      displayName: 'Bea',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getFollowStatus').mockReturnValue(of({ following: false }));
+    const getProfilePosts = vi.spyOn(api, 'getPostsForUser');
+    const setFollowed = vi
+      .spyOn(api, 'setProfileFollowed')
+      .mockReturnValueOnce(of({ following: true }))
+      .mockReturnValueOnce(of({ following: false }));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.openUserProfile(followedProfile);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const followButton = fixture.nativeElement.querySelector(
+      '.profile-follow-button',
+    ) as HTMLButtonElement;
+    expect(getProfilePosts).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('Wpisy są widoczne tylko dla znajomych.');
+    expect(followButton.textContent).toContain('Obserwuj');
+    followButton.click();
+    fixture.detectChanges();
+
+    expect(setFollowed).toHaveBeenNthCalledWith(1, followedProfile.id, true);
+    expect(followButton.textContent).toContain('Przestań obserwować');
+    followButton.click();
+    fixture.detectChanges();
+
+    expect(setFollowed).toHaveBeenNthCalledWith(2, followedProfile.id, false);
+    expect(followButton.textContent).toContain('Obserwuj');
+  });
+
+  it('opens the profile for a followed-user activity notification', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const followedProfile: Profile = {
+      ...profile,
+      id: 2,
+      username: 'bea',
+      displayName: 'Bea',
+    };
+    const notification: AppNotification = {
+      id: 12,
+      type: 'NEW_COMMENT',
+      user: followedProfile,
+      createdAt: '2026-01-02T00:00:00Z',
+      read: false,
+      friendRequestId: null,
+      conversationId: null,
+      messagePreview: null,
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getFollowStatus').mockReturnValue(of({ following: true }));
+    const markRead = vi
+      .spyOn(api, 'markNotificationRead')
+      .mockReturnValue(of({ ...notification, read: true }));
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.openNotification(notification);
+    await fixture.whenStable();
+
+    expect(markRead).toHaveBeenCalledWith(notification.id);
+    expect(fixture.componentInstance.activePanel()).toBe('profile');
+    expect(fixture.componentInstance.viewedProfile()).toEqual(followedProfile);
   });
 
   it('marks incoming messages as displayed and renders sent/read receipts', async () => {
@@ -930,6 +1086,7 @@ describe('App', () => {
       displayedAt: null,
       reactions: [],
       imageUrl: null,
+      audioUrl: null,
       readBy: [],
     };
     const displayedMessage = { ...incomingMessage, displayedAt: '2026-01-01T00:01:00Z' };
@@ -1090,6 +1247,7 @@ describe('App', () => {
       displayedAt: null,
       reactions: [],
       imageUrl: `/api/chats/${conversation.id}/messages/4/image`,
+      audioUrl: null,
       readBy: [],
     };
     const auth = TestBed.inject(AuthService);
@@ -1121,6 +1279,103 @@ describe('App', () => {
       photoMessage.imageUrl,
     );
     expect(fixture.componentInstance.messageForm.controls.content.value).toBe('');
+  });
+
+  it('records and sends a voice message', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const voiceMessage: ChatMessage = {
+      id: 5,
+      conversationId: conversation.id,
+      senderUsername: 'ada',
+      content: '',
+      sentAt: '2026-01-02T00:00:00Z',
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      audioUrl: `/api/chats/${conversation.id}/messages/5/audio`,
+      readBy: [],
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    const sendAudio = vi.spyOn(api, 'sendChatAudio').mockReturnValue(of(voiceMessage));
+    const trackStop = vi.fn();
+    const stream = { getTracks: () => [{ stop: trackStop }] } as unknown as MediaStream;
+    const mediaDevicesDescriptor = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn().mockResolvedValue(stream) },
+    });
+    class FakeMediaRecorder {
+      static isTypeSupported(type: string): boolean {
+        return type.startsWith('audio/webm');
+      }
+
+      state: RecordingState = 'inactive';
+      mimeType = 'audio/webm;codecs=opus';
+      ondataavailable: ((event: BlobEvent) => void) | null = null;
+      onerror: ((event: Event) => void) | null = null;
+      onstop: ((event: Event) => void) | null = null;
+
+      start(): void {
+        this.state = 'recording';
+      }
+
+      stop(): void {
+        this.state = 'inactive';
+        this.ondataavailable?.({
+          data: new Blob([new Uint8Array([0x1a, 0x45, 0xdf, 0xa3])], { type: 'audio/webm' }),
+        } as BlobEvent);
+        this.onstop?.(new Event('stop'));
+      }
+    }
+    vi.stubGlobal('MediaRecorder', FakeMediaRecorder);
+
+    try {
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.componentInstance.setActivePanel('chat');
+      fixture.componentInstance.selectedConversation.set(conversation);
+      fixture.detectChanges();
+
+      await fixture.componentInstance.startVoiceRecording();
+      expect(fixture.componentInstance.recordingVoice()).toBe(true);
+      fixture.componentInstance.stopVoiceRecording();
+
+      expect(sendAudio).toHaveBeenCalledOnce();
+      expect(sendAudio.mock.calls[0][0]).toBe(conversation.id);
+      expect(sendAudio.mock.calls[0][1].type).toBe('audio/webm');
+      expect(trackStop).toHaveBeenCalledOnce();
+      fixture.detectChanges();
+      const player = fixture.nativeElement.querySelector('.message-audio') as HTMLAudioElement;
+      expect(player.getAttribute('src')).toBe(voiceMessage.audioUrl);
+      expect(player.controls).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      if (mediaDevicesDescriptor) {
+        Object.defineProperty(navigator, 'mediaDevices', mediaDevicesDescriptor);
+      } else {
+        Reflect.deleteProperty(navigator, 'mediaDevices');
+      }
+    }
   });
 
   it('scrolls the message list to the newest incoming message', async () => {
@@ -1159,6 +1414,7 @@ describe('App', () => {
         displayedAt: null,
         reactions: [],
         imageUrl: null,
+        audioUrl: null,
         readBy: [],
       },
     ]);
@@ -1192,6 +1448,7 @@ describe('App', () => {
         displayedAt: null,
         reactions: [],
         imageUrl: null,
+        audioUrl: null,
         readBy: [],
       },
     ]);
@@ -1211,6 +1468,7 @@ describe('App', () => {
         displayedAt: null,
         reactions: [],
         imageUrl: null,
+        audioUrl: null,
         readBy: [],
       },
     ]);
@@ -1273,6 +1531,7 @@ describe('App', () => {
       displayedAt: null,
       reactions: [],
       imageUrl: null,
+      audioUrl: null,
       readBy: [],
     }));
     const olderPage: ChatMessage[] = Array.from({ length: 20 }, (_, index) => ({
@@ -1284,6 +1543,7 @@ describe('App', () => {
       displayedAt: null,
       reactions: [],
       imageUrl: null,
+      audioUrl: null,
       readBy: [],
     }));
     const getMessages = vi
@@ -1408,6 +1668,7 @@ describe('App', () => {
       displayedAt: null,
       reactions: [],
       imageUrl: null,
+      audioUrl: null,
       readBy: [],
     };
     const updatedMessage = {
@@ -1698,12 +1959,11 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    const buttons = fixture.nativeElement.querySelectorAll(
-      'button',
-    ) as NodeListOf<HTMLButtonElement>;
-    const toggle = Array.from(buttons).find((button) =>
-      button.textContent?.includes('Powiadomienia'),
-    );
+    const toggle = fixture.nativeElement.querySelector(
+      '.notification-toggle',
+    ) as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-label')).toBe('Powiadomienia, nieprzeczytane: 1');
+    expect(toggle.querySelector('.notification-bell')).toBeTruthy();
     toggle?.click();
     fixture.detectChanges();
 

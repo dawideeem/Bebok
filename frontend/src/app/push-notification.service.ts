@@ -126,7 +126,7 @@ export class PushNotificationService {
         await this.saveSubscription(subscription);
         this.status.set('Powiadomienia push są włączone na tym urządzeniu.');
       } else if (this.permission() === 'denied') {
-        this.status.set('Zezwól na powiadomienia Beboka w ustawieniach przeglądarki.');
+        this.status.set('Zezwól na powiadomienia Bebooka w ustawieniach przeglądarki.');
       } else {
         this.status.set('Powiadomienia push są wyłączone na tym urządzeniu.');
       }
@@ -153,7 +153,7 @@ export class PushNotificationService {
       if (permission !== 'granted') {
         this.status.set(
           permission === 'denied'
-            ? 'Zezwól na powiadomienia Beboka w ustawieniach przeglądarki.'
+            ? 'Zezwól na powiadomienia Bebooka w ustawieniach przeglądarki.'
             : 'Nie udzielono zgody na powiadomienia.',
         );
         return;

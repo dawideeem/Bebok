@@ -101,6 +101,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 if (StompCommand.SEND.equals(accessor.getCommand())
                         && !"/app/chat.send".equals(accessor.getDestination())
                         && !"/app/chat.typing".equals(accessor.getDestination())
+                        && !"/app/chat.active".equals(accessor.getDestination())
                         && !"/app/presence.sync".equals(accessor.getDestination())) {
                     throw new IllegalArgumentException("Niedozwolony kanał czatu");
                 }

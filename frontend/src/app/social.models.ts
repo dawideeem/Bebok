@@ -72,13 +72,17 @@ export interface FriendRequest {
 
 export interface AppNotification {
   id: number;
-  type: 'NEW_USER_JOINED' | 'FRIEND_REQUEST' | 'NEW_MESSAGE';
+  type: 'NEW_USER_JOINED' | 'FRIEND_REQUEST' | 'NEW_MESSAGE' | 'NEW_POST' | 'NEW_COMMENT';
   user: Profile;
   createdAt: string;
   read: boolean;
   friendRequestId: number | null;
   conversationId: number | null;
   messagePreview: string | null;
+}
+
+export interface FollowStatus {
+  following: boolean;
 }
 
 export interface Conversation {
@@ -100,6 +104,7 @@ export interface ChatMessage {
   displayedAt: string | null;
   reactions: MessageReaction[];
   imageUrl: string | null;
+  audioUrl: string | null;
   readBy: MessageReader[];
 }
 

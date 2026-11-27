@@ -33,6 +33,8 @@ public class ChatMessage {
 
     private String imagePath;
 
+    private String audioPath;
+
     @Column(nullable = false, updatable = false)
     private Instant sentAt = Instant.now();
 
@@ -46,10 +48,16 @@ public class ChatMessage {
     }
 
     public ChatMessage(Conversation conversation, UserAccount sender, String content, String imagePath) {
+        this(conversation, sender, content, imagePath, null);
+    }
+
+    public ChatMessage(Conversation conversation, UserAccount sender, String content,
+                       String imagePath, String audioPath) {
         this.conversation = conversation;
         this.sender = sender;
         this.content = content;
         this.imagePath = imagePath;
+        this.audioPath = audioPath;
     }
 
     public Long getId() { return id; }
@@ -57,6 +65,7 @@ public class ChatMessage {
     public UserAccount getSender() { return sender; }
     public String getContent() { return content; }
     public String getImagePath() { return imagePath; }
+    public String getAudioPath() { return audioPath; }
     public Instant getSentAt() { return sentAt; }
     public Instant getDisplayedAt() { return displayedAt; }
     public void markDisplayed(Instant displayedAt) { this.displayedAt = displayedAt; }

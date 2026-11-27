@@ -16,6 +16,7 @@ import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -84,6 +85,27 @@ class UserPresenceServiceTest {
         verify(messaging).convertAndSendToUser(eq("bea"), eq("/queue/presence"),
                 argThat(update -> update instanceof PresenceUpdate presenceUpdate
                         && presenceUpdate.username().equals("ada") && !presenceUpdate.online()));
+    }
+
+    @Test
+    void tracksActiveConversationsPerSessionAndClearsThemOnDisconnect() {
+        when(users.findByUsernameIgnoreCase("ada")).thenReturn(Optional.empty());
+        presence.onSessionConnected(connected("ada-session-1", "ada"));
+        presence.onSessionConnected(connected("ada-session-2", "ada"));
+
+        presence.setActiveConversation("ada-session-1", "ada", 7L);
+        presence.setActiveConversation("ada-session-2", "ada", 9L);
+
+        assertTrue(presence.isViewingConversation("ada", 7L));
+        assertTrue(presence.isViewingConversation("ada", 9L));
+        assertFalse(presence.isViewingConversation("ada", 10L));
+
+        presence.onSessionDisconnected(disconnected("ada-session-1"));
+
+        assertFalse(presence.isViewingConversation("ada", 7L));
+        assertTrue(presence.isViewingConversation("ada", 9L));
+        assertThrows(IllegalArgumentException.class,
+                () -> presence.setActiveConversation("unknown-session", "ada", 7L));
     }
 
     private SessionConnectedEvent connected(String sessionId, String username) {

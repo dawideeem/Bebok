@@ -30,10 +30,11 @@ class ChatServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final UserNotificationService notifications = mock(UserNotificationService.class);
     private final ChatImageStorageService images = mock(ChatImageStorageService.class);
+    private final ChatAudioStorageService audio = mock(ChatAudioStorageService.class);
     private final UserPresenceService presence = mock(UserPresenceService.class);
     private final ChatService service = new ChatService(
             conversations, messages, messageReactions, readReceipts,
-            friendships, users, notifications, images, presence);
+            friendships, users, notifications, images, audio, presence);
 
     @Test
     void doesNotOpenConversationWithNonFriend() {
@@ -94,6 +95,32 @@ class ChatServiceTest {
     }
 
     @Test
+    void skipsNotificationsWhenRecipientIsViewingTheConversation() {
+        var sender = mock(UserAccount.class);
+        var recipient = mock(UserAccount.class);
+        var conversation = mock(Conversation.class);
+        var friendship = mock(Friendship.class);
+        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        when(conversation.includes(sender)).thenReturn(true);
+        when(conversation.isGroup()).thenReturn(false);
+        when(conversation.otherUser(sender)).thenReturn(recipient);
+        when(conversation.getId()).thenReturn(7L);
+        when(conversation.getParticipants()).thenReturn(List.of(sender, recipient));
+        when(sender.getId()).thenReturn(1L);
+        when(recipient.getId()).thenReturn(2L);
+        when(recipient.getUsername()).thenReturn("bea");
+        when(friendships.findBetween(sender, recipient)).thenReturn(List.of(friendship));
+        when(friendship.getStatus()).thenReturn(Friendship.Status.ACCEPTED);
+        when(messages.save(any(ChatMessage.class)))
+                .thenReturn(new ChatMessage(conversation, sender, "Hello!"));
+        when(presence.isViewingConversation("bea", 7L)).thenReturn(true);
+
+        service.send(new SendMessageRequest(7L, "Hello!"), sender);
+
+        verify(notifications, never()).notifyNewMessage(any(), any(), any(), any());
+    }
+
+    @Test
     void createsAnImageMessageAndUsesAnImageNotificationPreview() throws Exception {
         var sender = mock(UserAccount.class);
         var recipient = mock(UserAccount.class);
@@ -120,6 +147,36 @@ class ChatServiceTest {
         verify(messages).save(savedMessage.capture());
         assertEquals("image.png", savedMessage.getValue().getImagePath());
         verify(notifications).notifyNewMessage(sender, recipient, 7L, "Caption");
+    }
+
+    @Test
+    void createsAVoiceMessageAndUsesAVoiceNotificationPreview() throws Exception {
+        var sender = mock(UserAccount.class);
+        var recipient = mock(UserAccount.class);
+        var conversation = mock(Conversation.class);
+        var friendship = mock(Friendship.class);
+        var voice = new MockMultipartFile(
+                "audio", "voice.webm", "audio/webm", new byte[] {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3});
+        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        when(conversation.includes(sender)).thenReturn(true);
+        when(conversation.isGroup()).thenReturn(false);
+        when(conversation.otherUser(sender)).thenReturn(recipient);
+        when(conversation.getId()).thenReturn(7L);
+        when(conversation.getParticipants()).thenReturn(List.of(sender, recipient));
+        when(sender.getId()).thenReturn(1L);
+        when(recipient.getId()).thenReturn(2L);
+        when(friendships.findBetween(sender, recipient)).thenReturn(List.of(friendship));
+        when(friendship.getStatus()).thenReturn(Friendship.Status.ACCEPTED);
+        when(audio.store(voice)).thenReturn("voice.webm");
+        when(messages.save(any(ChatMessage.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.sendAudio(7L, voice, sender);
+
+        assertEquals("", result.content());
+        var savedMessage = ArgumentCaptor.forClass(ChatMessage.class);
+        verify(messages).save(savedMessage.capture());
+        assertEquals("voice.webm", savedMessage.getValue().getAudioPath());
+        verify(notifications).notifyNewMessage(sender, recipient, 7L, "🎤 Głosówka");
     }
 
     @Test
