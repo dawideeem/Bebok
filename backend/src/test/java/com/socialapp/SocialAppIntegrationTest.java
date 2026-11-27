@@ -18,6 +18,7 @@ import com.socialapp.post.PostCommentRepository;
 import com.socialapp.post.PostLikeRepository;
 import com.socialapp.user.UserRepository;
 import com.socialapp.user.UserRole;
+import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -99,6 +100,9 @@ class SocialAppIntegrationTest {
 
     @Autowired
     private UserRepository users;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Test
     void registersProfilesFriendsAndFriendOnlyConversations() throws Exception {
@@ -817,6 +821,9 @@ class SocialAppIntegrationTest {
                     Map.of("content", content),
                     new MockMultipartFile[0]).andExpect(status().isOk());
         }
+
+        entityManager.flush();
+        entityManager.clear();
 
         var firstPageResult = mockMvc.perform(get("/api/posts/feed").cookie(sessionCookie(alice)))
                 .andExpect(status().isOk())
