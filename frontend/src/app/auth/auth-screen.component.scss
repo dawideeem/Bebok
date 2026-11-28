@@ -2,57 +2,12 @@
   display: contents;
 }
 
-.auth-screen {
-  display: grid;
-  min-height: 100dvh;
-  place-items: center;
-  padding: 2rem 1rem;
-  background:
-    radial-gradient(
-      ellipse at 10% 12%,
-      color-mix(in srgb, var(--bebok-purple) 15%, transparent),
-      transparent 34rem
-    ),
-    radial-gradient(
-      ellipse at 90% 90%,
-      color-mix(in srgb, var(--bebok-lime) 15%, transparent),
-      transparent 32rem
-    ),
-    var(--bebok-paper);
-}
-
 .auth-card {
   width: min(100%, 28rem);
   padding: 2.5rem;
   border: 1px solid var(--bebok-border);
   border-radius: 1.5rem;
   box-shadow: 0 1.5rem 5rem var(--bebok-shadow);
-}
-
-.auth-loading {
-  display: grid;
-  justify-items: center;
-  gap: 0.4rem;
-}
-
-.auth-loading .eyebrow {
-  margin-top: 0.8rem;
-}
-
-.loading-indicator {
-  width: 1.4rem;
-  height: 1.4rem;
-  margin-top: 0.5rem;
-  border: 2px solid var(--bebok-border);
-  border-top-color: var(--bebok-clay);
-  border-radius: 50%;
-  animation: session-loading 0.8s linear infinite;
-}
-
-@keyframes session-loading {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 .auth-switch {

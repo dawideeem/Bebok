@@ -3,6 +3,7 @@ import {
   Component,
   DestroyRef,
   ElementRef,
+  afterRenderEffect,
   afterNextRender,
   inject,
   input,
@@ -32,8 +33,21 @@ export class ChatScreenComponent {
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   private readonly messageList = viewChild<ElementRef<HTMLDivElement>>('messageList');
+  private maxVisualViewportHeight = 0;
 
   constructor() {
+    afterRenderEffect((onCleanup) => {
+      const messageList = this.messageList()?.nativeElement;
+      const ResizeObserverConstructor = this.document.defaultView?.ResizeObserver;
+      if (!messageList || !ResizeObserverConstructor) {
+        return;
+      }
+
+      const observer = new ResizeObserverConstructor(() => this.app().onChatLayoutChanged());
+      observer.observe(messageList);
+      onCleanup(() => observer.disconnect());
+    });
+
     afterNextRender(() => {
       const viewport = this.document.defaultView?.visualViewport;
       if (!viewport) {
@@ -49,6 +63,7 @@ export class ChatScreenComponent {
         viewport.removeEventListener('scroll', updateViewport);
         this.document.documentElement.style.removeProperty('--chat-viewport-height');
         this.document.documentElement.style.removeProperty('--chat-viewport-top');
+        this.document.documentElement.style.removeProperty('--chat-keyboard-safe-area-bottom');
       });
     });
   }
@@ -58,6 +73,13 @@ export class ChatScreenComponent {
   }
 
   private updateViewportStyles(viewport: VisualViewport): void {
+    this.maxVisualViewportHeight = Math.max(
+      this.maxVisualViewportHeight,
+      Math.round(viewport.height),
+    );
+    const composerFocused = this.document.activeElement?.matches('.composer textarea') ?? false;
+    const keyboardOpen =
+      composerFocused && this.maxVisualViewportHeight - viewport.height > 120;
     this.document.documentElement.style.setProperty(
       '--chat-viewport-height',
       `${Math.round(viewport.height)}px`,
@@ -65,6 +87,10 @@ export class ChatScreenComponent {
     this.document.documentElement.style.setProperty(
       '--chat-viewport-top',
       `${Math.round(viewport.offsetTop)}px`,
+    );
+    this.document.documentElement.style.setProperty(
+      '--chat-keyboard-safe-area-bottom',
+      keyboardOpen ? '0px' : 'env(safe-area-inset-bottom, 0px)',
     );
   }
 }

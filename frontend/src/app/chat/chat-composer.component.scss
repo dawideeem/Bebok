@@ -103,7 +103,9 @@
   .composer {
     align-items: center;
     gap: 0.35rem;
-    padding: 0.55rem 0.5rem calc(0.55rem + env(safe-area-inset-bottom) + 8px);
+    padding: 0.55rem 0.5rem calc(
+      0.55rem + var(--chat-keyboard-safe-area-bottom, env(safe-area-inset-bottom, 0px)) + 8px
+    );
   }
   .composer-actions {
     gap: 0.35rem;

@@ -508,6 +508,13 @@ export class App {
     }
   }
 
+  onChatLayoutChanged(): void {
+    const messageList = this.chatScreen()?.messageListElement();
+    if (messageList && this.shouldStickToMessageBottom) {
+      this.scheduleMessageScrollToBottom(messageList);
+    }
+  }
+
   onMessageInput(): void {
     const conversationId = this.selectedConversation()?.id;
     if (conversationId === undefined || this.realtime.connectionState() !== 'connected') {
