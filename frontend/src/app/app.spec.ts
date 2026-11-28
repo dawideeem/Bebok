@@ -432,6 +432,16 @@ describe('App', () => {
     expect(document.documentElement.classList.contains('theme-dark')).toBe(true);
   });
 
+  it('uses the dark theme by default without a saved preference', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.theme()).toBe('dark');
+    expect(document.documentElement.classList.contains('theme-dark')).toBe(true);
+  });
+
   it('keeps the saved theme when logging out', async () => {
     const profile: Profile = {
       id: 8,

@@ -127,12 +127,20 @@ app.use(
     index: false,
     redirect: false,
     setHeaders: (response, path) => {
+      const filename = basename(path);
       if (
-        ['ngsw.json', 'ngsw-worker.js', 'safety-worker.js', 'worker-basic.min.js'].includes(
-          basename(path),
-        )
+        [
+          'index.csr.html',
+          'index.html',
+          'app-version.json',
+          'manifest.webmanifest',
+          'ngsw.json',
+          'ngsw-worker.js',
+          'safety-worker.js',
+          'worker-basic.min.js',
+        ].includes(filename)
       ) {
-        response.setHeader('Cache-Control', 'no-cache');
+        response.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
       }
     },
   }),
@@ -142,6 +150,7 @@ app.use(
  * Handle all other requests by rendering the Angular application.
  */
 app.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   angularApp
     .handle(req)
     .then((response) => (response ? writeResponseToNodeResponse(response, res) : next()))

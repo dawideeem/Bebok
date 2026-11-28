@@ -62,6 +62,16 @@ npm run serve:ssr:frontend
 
 The production server serves the generated worker files and proxies `/api` and `/ws` to the backend configured by `BACKEND_ORIGIN`. Localhost is treated as a secure context by browsers. Production deployments must use HTTPS. On iPhone, install Bebook to the Home Screen before enabling Web Push.
 
+The production PWA rechecks Angular Service Worker updates at startup, whenever the page becomes
+visible, and every 15 minutes. A ready update is activated and the page reloads automatically, so
+users do not need to clear cookies or reinstall the PWA. HTML, manifest and service-worker control
+files are served with `no-cache`; fingerprinted JS/CSS assets retain long-lived caching.
+
+The frontend version is sourced from `frontend/package.json` and published as the non-cached
+`/app-version.json` during every build. The PWA stores the last version in local storage and forces
+an activation/reload when the server version changes. Before a release, run `npm run release:patch`
+from `frontend` to advance the patch version in both `package.json` and the lockfile.
+
 ## Administration
 
 When the backend starts, it promotes the existing `munio` account to administrator if no administrator has been assigned yet. If that account has not been created, register `munio` first and restart the backend; then sign in again to load the administrator role. Admin-only API endpoints enforce the role on the server. Account removal also removes that user's posts, profile photo, friendships, notifications, and chat data; an administrator cannot delete their own account or another administrator.
@@ -137,12 +147,12 @@ Generate a unique database password and JWT secret (for example, `openssl rand -
 
 This workspace is not currently connected to a Git repository, so first initialize or connect it to the GitHub repository and push the `main` branch. Then create a GitHub Environment named `production` and add these Environment secrets:
 
-| Secret | Value |
-| --- | --- |
-| `OCI_HOST` | Reserved public IP address or SSH hostname of the VM |
-| `OCI_USER` | VM account that can run Docker and write to `/opt/bebok` |
+| Secret                | Value                                                             |
+| --------------------- | ----------------------------------------------------------------- |
+| `OCI_HOST`            | Reserved public IP address or SSH hostname of the VM              |
+| `OCI_USER`            | VM account that can run Docker and write to `/opt/bebok`          |
 | `OCI_SSH_PRIVATE_KEY` | Private SSH key whose public key is installed for that VM account |
-| `OCI_KNOWN_HOSTS` | Verified SSH host-key line for the VM |
+| `OCI_KNOWN_HOSTS`     | Verified SSH host-key line for the VM                             |
 
 Generate a dedicated deploy key pair (for example, with `ssh-keygen -t ed25519`), install its public key for the VM account, and save the private key as `OCI_SSH_PRIVATE_KEY`. Obtain the `known_hosts` line with `ssh-keyscan -H <OCI_HOST>`, but verify the VM's SSH host-key fingerprint out of band before saving it as `OCI_KNOWN_HOSTS`. The deployment workflow does not run on pull requests and receives no SSH secrets there.
 

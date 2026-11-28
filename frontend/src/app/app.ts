@@ -35,6 +35,7 @@ import { SettingsScreenComponent } from './screens/settings-screen.component';
 import { AdminScreenComponent } from './screens/admin-screen.component';
 import { ProfileScreenComponent } from './screens/profile-screen.component';
 import { ChatScreenComponent } from './screens/chat-screen.component';
+import { AppUpdateService } from './app-update.service';
 import {
   AdminUser,
   AccountSettings,
@@ -92,6 +93,7 @@ const MAX_VOICE_MESSAGE_BYTES = 5 * 1024 * 1024;
 })
 export class App {
   readonly screenController = this;
+  private readonly appUpdate = inject(AppUpdateService);
   readonly auth = inject(AuthService);
   readonly realtime = inject(ChatRealtimeService);
   readonly pushNotifications = inject(PushNotificationService);
@@ -103,7 +105,7 @@ export class App {
 
   readonly activePanel = signal<Panel>('home');
   private readonly documentVisible = signal(false);
-  readonly theme = signal<ThemePreference>('light');
+  readonly theme = signal<ThemePreference>('dark');
   readonly authReady = signal(false);
   readonly sessionError = signal('');
   readonly registerMode = signal(false);
@@ -302,6 +304,7 @@ export class App {
   });
 
   constructor() {
+    this.appUpdate.start();
     this.destroyRef.onDestroy(() => {
       this.cancelVoiceRecording();
       if (this.feedSearchTimer) {
@@ -2453,6 +2456,8 @@ export class App {
       const savedPreference = localStorage.getItem(LAST_THEME_STORAGE_KEY);
       if (savedPreference === 'dark' || savedPreference === 'light') {
         this.applyTheme(savedPreference);
+      } else {
+        this.applyTheme('dark');
       }
     } catch {
       this.errorMessage.set('Nie udało się odczytać ustawienia motywu w tej przeglądarce.');

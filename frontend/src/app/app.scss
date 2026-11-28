@@ -10,3 +10,16 @@
   flex-direction: column;
   overflow: hidden;
 }
+
+@media (max-width: 760px) {
+  :host(.chat-active) {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    width: 100%;
+    height: var(--chat-viewport-height, 100dvh);
+    min-height: 0;
+    transform: translateY(var(--chat-viewport-top, 0px));
+  }
+}
