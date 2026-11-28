@@ -66,6 +66,17 @@ public class UserNotificationService {
         notifyFollowers(author, UserNotification.Type.NEW_COMMENT);
     }
 
+    @Transactional
+    public void notifyCrownTransfer(UserAccount previousHolder, UserAccount newHolder, Long conversationId) {
+        if (previousHolder == null || previousHolder.getId().equals(newHolder.getId())) {
+            return;
+        }
+        var notification = notifications.save(new UserNotification(
+                previousHolder, newHolder, UserNotification.Type.CROWN_TRANSFERRED,
+                null, conversationId, "Przejęto Twoją koronę w grupie."));
+        deliverAfterCommit(List.of(notification));
+    }
+
     @Transactional(readOnly = true)
     public List<UserNotificationView> list(UserAccount recipient) {
         return notifications.findTop50ByRecipientAndReadAtIsNullOrderByCreatedAtDesc(recipient).stream()

@@ -17,6 +17,7 @@ import {
   PresenceStatus,
   Profile,
   SocialPost,
+  GroupChangeProposal,
 } from './social.models';
 
 @Injectable({ providedIn: 'root' })
@@ -186,8 +187,8 @@ export class SocialApiService {
     return this.http.post<Conversation>(`/api/chats/${encodeURIComponent(username)}`, {});
   }
 
-  createGroup(name: string, memberIds: number[]): Observable<Conversation> {
-    return this.http.post<Conversation>('/api/chats/groups', { name, memberIds });
+  createGroup(name: string, memberIds: number[], crownTitle?: string): Observable<Conversation> {
+    return this.http.post<Conversation>('/api/chats/groups', { name, memberIds, crownTitle });
   }
 
   getMessages(conversationId: number, beforeMessageId?: number): Observable<MessageHistoryPage> {
@@ -197,10 +198,21 @@ export class SocialApiService {
       : this.http.get<MessageHistoryPage>(url, { params: { beforeMessageId } });
   }
 
-  sendChatImage(conversationId: number, image: File, content: string): Observable<ChatMessage> {
+  sendChatImage(
+    conversationId: number,
+    image: File,
+    content: string,
+    options: { scratchCovered?: boolean; anonymous?: boolean } = {},
+  ): Observable<ChatMessage> {
     const form = new FormData();
     form.set('image', image);
     form.set('content', content);
+    if (options.scratchCovered) {
+      form.set('scratchCovered', 'true');
+    }
+    if (options.anonymous) {
+      form.set('anonymous', 'true');
+    }
     return this.http.post<ChatMessage>(`/api/chats/${conversationId}/messages/image`, form);
   }
 
@@ -222,6 +234,44 @@ export class SocialApiService {
     return this.http.post<ChatMessage>(
       `/api/chats/${conversationId}/messages/${messageId}/reactions`,
       { emoji },
+    );
+  }
+
+  getGroupChangeProposals(conversationId: number): Observable<GroupChangeProposal[]> {
+    return this.http.get<GroupChangeProposal[]>(
+      `/api/chats/${conversationId}/settings/proposals`,
+    );
+  }
+
+  proposeGroupChange(
+    conversationId: number,
+    type: GroupChangeProposal['type'],
+    value: string,
+    targetUserId?: number,
+  ): Observable<GroupChangeProposal> {
+    return this.http.post<GroupChangeProposal>(
+      `/api/chats/${conversationId}/settings/proposals`,
+      { type, value, targetUserId },
+    );
+  }
+
+  proposeGroupPhoto(conversationId: number, image: File): Observable<GroupChangeProposal> {
+    const form = new FormData();
+    form.set('image', image);
+    return this.http.post<GroupChangeProposal>(
+      `/api/chats/${conversationId}/settings/proposals/photo`,
+      form,
+    );
+  }
+
+  voteGroupChange(
+    conversationId: number,
+    proposalId: number,
+    approved: boolean,
+  ): Observable<GroupChangeProposal> {
+    return this.http.post<GroupChangeProposal>(
+      `/api/chats/${conversationId}/settings/proposals/${proposalId}/vote`,
+      { approved },
     );
   }
 

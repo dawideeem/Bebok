@@ -10,7 +10,10 @@ public record ConversationView(
         boolean group,
         String name,
         PublicProfile friend,
+        String photoUrl,
         List<PublicProfile> participants,
         String lastMessage,
-        Instant updatedAt) {
+        Instant updatedAt,
+        String crownTitle,
+        PublicProfile crownHolder) {
 }

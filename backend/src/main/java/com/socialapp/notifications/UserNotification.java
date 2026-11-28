@@ -18,7 +18,7 @@ import java.time.Instant;
 @Entity
 @Table(name = "user_notifications")
 public class UserNotification {
-    public enum Type { NEW_USER_JOINED, FRIEND_REQUEST, NEW_MESSAGE, NEW_POST, NEW_COMMENT }
+    public enum Type { NEW_USER_JOINED, FRIEND_REQUEST, NEW_MESSAGE, NEW_POST, NEW_COMMENT, CROWN_TRANSFERRED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

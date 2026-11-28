@@ -11,6 +11,17 @@ Bebook is an early social app MVP built with Angular 22, Angular Material, Java 
 - Persistent notifications for new accounts, friend requests, and incoming messages when the recipient is not viewing that chat, with unread counts and live delivery.
 - Installable PWA with opt-in Web Push alerts for incoming chat messages and activity from followed users.
 - Voice messages in one-to-one and group chats, recorded in the browser up to two minutes and 5 MB.
+- Scratch messages for text and images: recipients reveal the content by dragging on a shared
+  scratch layer and the sender sees the reveal progress live. This is a playful UI layer, not
+  encryption; the underlying media is still protected by normal conversation access checks.
+- Anonymous group messages: identity is omitted from the public message and activity notifications,
+  while the backend retains the sender internally for moderation and abuse handling.
+- Group crowns: each group has a named crown and holder; every regular group message participates.
+  The author of the message with the most distinct peer reactions holds the crown, with newer
+  messages winning ties.
+- Group settings approvals: nicknames, group name, group photo and crown title are proposed inside
+  the open conversation. The author cannot approve their own proposal; the first approval from
+  another member applies the change and updates everyone live.
 - Optional, browser-generated notification sounds (off by default); notification chimes need no separate sound files or system notification permission.
 - Role-protected administrator panel for browsing users and posts, removing accounts, and moderating posts.
 - Manually selected availability (available, AFK, busy, invisible) and a 30-character status message.

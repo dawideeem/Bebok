@@ -61,6 +61,10 @@ describe('App', () => {
       getMessages: () => of({ messages: [], hasMore: false }),
       sendChatImage: () => of({}),
       sendChatAudio: () => of({}),
+      getGroupChangeProposals: () => of([]),
+      proposeGroupChange: () => of({}),
+      proposeGroupPhoto: () => of({}),
+      voteGroupChange: () => of({}),
       getNotifications: () => of([]),
       markNotificationRead: () => of({}),
       clearNotifications: () => of(undefined),
@@ -71,6 +75,7 @@ describe('App', () => {
     const realtime = {
       messages: signal([]),
       typingStatuses: signal([]),
+      groupSettingsEvent: signal(null),
       connectionState: signal('disconnected'),
       connect: () => undefined,
       disconnect: async () => undefined,
@@ -1484,6 +1489,7 @@ describe('App', () => {
     fixture.componentInstance.setActivePanel('chat');
     fixture.componentInstance.selectedConversation.set(conversation);
     const realtime = fixture.componentInstance.realtime;
+    const send = vi.spyOn(realtime, 'send');
     realtime.connectionState.set('connected');
     realtime.typingStatuses.set([
       { conversationId: conversation.id, username: 'bea', typing: true },
@@ -1500,10 +1506,107 @@ describe('App', () => {
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     fixture.componentInstance.messageForm.controls.content.setValue('Hej!');
-    fixture.componentInstance.sendMessage();
+    fixture.componentInstance.scratchMessageMode.set(true);
+    const shiftEnter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(shiftEnter);
+    expect(send).not.toHaveBeenCalled();
+    input.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
 
     expect(realtime.setTyping).toHaveBeenCalledWith(conversation.id, true);
     expect(realtime.setTyping).toHaveBeenCalledWith(conversation.id, false);
+    expect(send).toHaveBeenCalledWith(conversation.id, 'Hej!', {
+      scratchCovered: true,
+      anonymous: false,
+    });
+    expect(fixture.componentInstance.scratchMessageMode()).toBe(false);
+  });
+
+  it('shows the group crown and sends anonymous scratch messages', async () => {
+    const currentUser: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const friend: Profile = { ...currentUser, id: 2, username: 'bea', displayName: 'Bea' };
+    const third: Profile = { ...currentUser, id: 3, username: 'cyla', displayName: 'Cyla' };
+    const conversation: Conversation = {
+      id: 10,
+      group: true,
+      name: 'Paczka',
+      friend: null,
+      participants: [currentUser, friend, third],
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+      crownTitle: 'Dyżurny Błazen',
+      crownHolder: friend,
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(currentUser);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(currentUser));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(currentUser));
+    const realtime = TestBed.inject(ChatRealtimeService);
+    realtime.connectionState.set('connected');
+    const send = vi.spyOn(realtime, 'send');
+
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.setActivePanel('chat');
+    component.selectedConversation.set(conversation);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.group-crown')?.textContent).toMatch(
+      /Dyżurny Błazen:\s*Bea/,
+    );
+    const settingsToggle = fixture.nativeElement.querySelector(
+      '[aria-label="Ustawienia grupy"]',
+    ) as HTMLButtonElement;
+    settingsToggle.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.group-settings-panel')).toBeTruthy();
+    (fixture.nativeElement.querySelector(
+      '[aria-label="Wróć do rozmowy"]',
+    ) as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector(
+      '[aria-label="Wybierz tryb wiadomości"]',
+    ) as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const anonymous = fixture.nativeElement.querySelector(
+      '[aria-label="Wyślij anonimowo"]',
+    ) as HTMLButtonElement;
+    expect(fixture.nativeElement.querySelector('[aria-label="Wyślij wyzwanie o koronę"]')).toBeNull();
+    anonymous.click();
+    fixture.detectChanges();
+    expect(component.anonymousMessageMode()).toBe(true);
+    (fixture.nativeElement.querySelector(
+      '[aria-label="Wybierz tryb wiadomości"]',
+    ) as HTMLButtonElement).click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector(
+      '[aria-label="Wyślij jako zdrapkę"]',
+    ) as HTMLButtonElement).click();
+    expect(component.scratchMessageMode()).toBe(true);
+
+    component.messageForm.controls.content.setValue('Najlepsze wejście dnia');
+    component.sendMessage();
+
+    expect(send).toHaveBeenCalledWith(conversation.id, 'Najlepsze wejście dnia', {
+      scratchCovered: true,
+      anonymous: true,
+    });
   });
 
   it('sends and displays a chat image with the optional caption', async () => {
@@ -1559,7 +1662,10 @@ describe('App', () => {
     fixture.detectChanges();
 
     await vi.waitFor(() =>
-      expect(sendImage).toHaveBeenCalledWith(conversation.id, file, 'Wspomnienia'),
+      expect(sendImage).toHaveBeenCalledWith(conversation.id, file, 'Wspomnienia', {
+        scratchCovered: false,
+        anonymous: false,
+      }),
     );
     expect(fixture.nativeElement.querySelector('.message-image')?.getAttribute('src')).toBe(
       photoMessage.imageUrl,
@@ -2014,6 +2120,76 @@ describe('App', () => {
         Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
       }
     }
+  });
+
+  it('keeps bottom-scroll intent while conversation history is loading', async () => {
+    const profile: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const conversation: Conversation = {
+      id: 10,
+      friend: { ...profile, id: 2, username: 'bea', displayName: 'Bea' },
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    const messages: ChatMessage[] = Array.from({ length: 20 }, (_, index) => ({
+      id: index + 1,
+      conversationId: conversation.id,
+      senderUsername: 'bea',
+      content: `Wiadomość ${index + 1}`,
+      sentAt: `2026-01-01T00:00:${String(index + 1).padStart(2, '0')}Z`,
+      displayedAt: null,
+      reactions: [],
+      imageUrl: null,
+      audioUrl: null,
+      readBy: [],
+    }));
+    const history = new Subject<{ messages: ChatMessage[]; hasMore: boolean }>();
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getMessages').mockReturnValue(history);
+
+    const fixture = TestBed.createComponent(App);
+    const component = fixture.componentInstance;
+    component.setActivePanel('chat');
+    component.conversations.set([conversation]);
+    component.selectConversation(conversation);
+    fixture.detectChanges();
+    const messageList = fixture.nativeElement.querySelector('.message-list') as HTMLDivElement;
+    let scrollTop = 0;
+    Object.defineProperty(messageList, 'scrollHeight', {
+      configurable: true,
+      get: () => 1200,
+    });
+    Object.defineProperty(messageList, 'clientHeight', {
+      configurable: true,
+      get: () => 300,
+    });
+    Object.defineProperty(messageList, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+
+    scrollTop = 600;
+    messageList.dispatchEvent(new Event('scroll'));
+    history.next({ messages, hasMore: false });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(scrollTop).toBe(1200);
   });
 
   it('loads the previous message page at the top and preserves the scroll position', async () => {

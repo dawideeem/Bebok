@@ -10,7 +10,26 @@
 
   <section class="chat-panel" aria-label="Wybrana rozmowa">
     @if (app().selectedConversation(); as conversation) {
-      <header class="chat-header">
+      @if (conversation.group && app().groupSettingsOpen()) {
+        <header class="group-settings-screen-header">
+          <button
+            class="mobile-chat-back"
+            type="button"
+            aria-label="Wróć do rozmowy"
+            (click)="app().toggleGroupSettings()"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6M9 12h11" />
+            </svg>
+          </button>
+          <div>
+            <p class="eyebrow">Ustawienia grupy</p>
+            <h2>{{ app().conversationTitle(conversation) }}</h2>
+          </div>
+        </header>
+        <app-group-settings-panel [app]="app()" [conversation]="conversation" />
+      } @else {
+        <header class="chat-header" [class.group-chat-header]="conversation.group">
         <button
           class="mobile-chat-back"
           type="button"
@@ -25,7 +44,7 @@
         @if (conversation.group) {
           <app-profile-avatar
             [displayName]="app().conversationTitle(conversation)"
-            [photoUrl]="null"
+            [photoUrl]="conversation.photoUrl ?? null"
           />
         } @else if (conversation.friend; as friend) {
           <button
@@ -46,6 +65,18 @@
               </span>
             </div>
             <p class="group-participants">{{ app().groupParticipantsLabel(conversation) }}</p>
+            @if (conversation.crownHolder || conversation.participants?.length) {
+              <p class="group-crown">
+                <span aria-hidden="true">👑</span>
+                {{ conversation.crownTitle || 'Korona grupy' }}:
+                <strong>
+                  {{
+                    conversation.crownHolder?.displayName ||
+                      conversation.participants?.[0]?.displayName
+                  }}
+                </strong>
+              </p>
+            }
           } @else if (conversation.friend; as friend) {
             <div class="chat-name-row">
               <h2>
@@ -79,7 +110,22 @@
             <p class="connection-error" role="status">{{ app().realtimeError() }}</p>
           }
         </div>
+        @if (conversation.group) {
+          <button
+            class="group-settings-toggle"
+            type="button"
+            aria-label="Ustawienia grupy"
+            title="Ustawienia grupy"
+            [attr.aria-expanded]="app().groupSettingsOpen()"
+            (click)="app().toggleGroupSettings()"
+          >
+            ⚙
+          </button>
+        }
       </header>
+      @if (conversation.group) {
+        <app-group-settings-panel [app]="app()" [conversation]="conversation" />
+      }
       <div
         class="message-list"
         #messageList
@@ -121,6 +167,7 @@
             (pickerToggled)="app().toggleReactionPicker(message.id)"
             (pickerClosed)="app().reactionPickerMessageId.set(null)"
             (reactionToggled)="app().toggleMessageReaction(message.id, $event)"
+            (scratchUpdated)="app().updateMessageScratch(message, $event)"
           />
         } @empty {
           <div class="empty-state message-empty">
@@ -148,6 +195,9 @@
       <app-chat-composer
         [form]="app().messageForm"
         [conversationId]="conversation.id"
+        [group]="!!conversation.group"
+        [scratchMode]="app().scratchMessageMode()"
+        [anonymousMode]="app().anonymousMessageMode()"
         [connected]="app().realtime.connectionState() === 'connected'"
         [sendingImage]="app().sendingImage()"
         [recordingVoice]="app().recordingVoice()"
@@ -160,7 +210,9 @@
         (voiceStopped)="app().stopVoiceRecording()"
         (voiceCancelled)="app().cancelVoiceRecording()"
         (emojiPickerOpened)="app().reactionPickerMessageId.set(null)"
+        (modeToggled)="app().toggleMessageMode($event)"
       />
+      }
     } @else {
       <div class="empty-state chat-welcome">
         <span class="empty-illustration" aria-hidden="true">✦</span>

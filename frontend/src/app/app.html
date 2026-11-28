@@ -52,10 +52,30 @@
   />
 
   @if (errorMessage()) {
-    <div class="notice error-notice" role="alert">{{ errorMessage() }}</div>
+    <div class="notice error-notice" role="alert">
+      <span>{{ errorMessage() }}</span>
+      <button
+        type="button"
+        class="notice-close"
+        aria-label="Zamknij powiadomienie"
+        (click)="dismissErrorNotice()"
+      >
+        ×
+      </button>
+    </div>
   }
   @if (successMessage()) {
-    <div class="notice success-notice" role="status">{{ successMessage() }}</div>
+    <div class="notice success-notice" role="status">
+      <span>{{ successMessage() }}</span>
+      <button
+        type="button"
+        class="notice-close"
+        aria-label="Zamknij powiadomienie"
+        (click)="dismissSuccessNotice()"
+      >
+        ×
+      </button>
+    </div>
   }
 
   <main class="workspace" [class.chat-workspace]="activePanel() === 'chat'">

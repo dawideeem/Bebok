@@ -166,12 +166,81 @@ label:focus-within {
   justify-content: center;
 }
 
+.group-settings-toggle {
+  display: grid;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 2.5rem;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bebok-surface-soft);
+  color: var(--bebok-ink);
+  cursor: pointer;
+  font-size: 1.1rem;
+}
+
+.group-settings-screen-header {
+  display: flex;
+  min-height: 5rem;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.85rem 1.25rem;
+  border-bottom: 1px solid var(--bebok-border);
+}
+
+.group-settings-screen-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.group-settings-screen-header .mobile-chat-back {
+  display: inline-flex;
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--bebok-surface-soft);
+  color: var(--bebok-ink);
+  cursor: pointer;
+}
+
+.group-settings-screen-header svg {
+  width: 1.2rem;
+  height: 1.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
 .message-audio {
   display: block;
   width: min(22rem, 70vw);
   min-width: min(14rem, 42vw);
   max-width: 100%;
   margin-bottom: 0.45rem;
+}
+
+.scratch-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.scratch-canvas.scratch-owner {
+  pointer-events: none;
+  opacity: 0.72;
 }
 
 app-chat-message.audio-message {
@@ -359,6 +428,9 @@ p {
 }
 
 .notice {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   position: fixed;
   z-index: 5;
   top: 5.2rem;
@@ -370,6 +442,23 @@ p {
   border-radius: 0.75rem;
   box-shadow: 0 0.5rem 2rem var(--bebok-shadow);
   overflow-wrap: anywhere;
+}
+
+.notice-close {
+  display: grid;
+  width: 1.8rem;
+  min-width: 1.8rem;
+  height: 1.8rem;
+  margin-left: auto;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: currentColor;
+  cursor: pointer;
+  font-size: 1.2rem;
+  line-height: 1;
 }
 
 .error-notice {
@@ -840,6 +929,12 @@ button.message-sender-avatar {
 }
 
 @media (max-width: 760px) {
+  .group-settings-toggle {
+    position: fixed;
+    z-index: 12;
+    top: calc(0.75rem + env(safe-area-inset-top, 0px));
+    right: 3.75rem;
+  }
   .composer .mat-mdc-form-field-infix {
     min-height: 2.35rem;
     padding: 0.4rem 0;

@@ -13,6 +13,34 @@
     }
   </div>
 }
+@if (featurePickerOpen()) {
+  <div class="message-mode-picker" role="group" aria-label="Tryby wiadomości">
+    <button
+      class="message-mode-option"
+      type="button"
+      [class.selected]="scratchMode()"
+      [attr.aria-pressed]="scratchMode()"
+      aria-label="Wyślij jako zdrapkę"
+      (click)="selectMode('scratch')"
+    >
+      <span aria-hidden="true">🧊</span>
+      Zdrapka
+    </button>
+    @if (group()) {
+      <button
+        class="message-mode-option"
+        type="button"
+        [class.selected]="anonymousMode()"
+        [attr.aria-pressed]="anonymousMode()"
+        aria-label="Wyślij anonimowo"
+        (click)="selectMode('anonymous')"
+      >
+        <span aria-hidden="true">🕶️</span>
+        Anonim
+      </button>
+    }
+  </div>
+}
 <form
   [formGroup]="form()"
   (ngSubmit)="submitRequested.emit()"
@@ -104,6 +132,18 @@
         {{ sendingVoice() ? '…' : '🎙️' }}
       </button>
     }
+    <button
+      class="emoji-toggle message-feature-toggle"
+      mat-button
+      type="button"
+      [class.selected]="scratchMode() || anonymousMode()"
+      [attr.aria-expanded]="featurePickerOpen()"
+      aria-label="Wybierz tryb wiadomości"
+      title="Tryby wiadomości"
+      (click)="featurePickerOpen.update((open) => !open)"
+    >
+      ✨
+    </button>
   </div>
   <mat-form-field appearance="outline">
     <textarea
@@ -118,8 +158,10 @@
       placeholder="Wiadomość"
       maxlength="2000"
       autocomplete="off"
+      enterkeyhint="send"
       [disabled]="recordingVoice() || sendingVoice()"
       (input)="contentInput.emit()"
+      (keydown.enter)="onEnterKey($event)"
       (focus)="onFocus()"
       (blur)="onBlur($event)"
     ></textarea>

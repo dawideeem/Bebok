@@ -58,8 +58,10 @@ public class ChatRestController {
     public MessageView sendImage(@PathVariable Long conversationId,
                                  @RequestParam("image") MultipartFile image,
                                  @RequestParam(value = "content", required = false) String content,
+                                 @RequestParam(value = "scratchCovered", defaultValue = "false") boolean scratchCovered,
+                                 @RequestParam(value = "anonymous", defaultValue = "false") boolean anonymous,
                                  @AuthenticationPrincipal UserAccount user) throws IOException {
-        var message = chats.sendImage(conversationId, content, image, user);
+        var message = chats.sendImage(conversationId, content, image, user, scratchCovered, anonymous);
         for (var username : chats.participantUsernames(conversationId, user)) {
             messaging.convertAndSendToUser(username, "/queue/messages", message);
         }

@@ -1,0 +1,183 @@
+:host {
+  display: contents;
+}
+
+.group-settings-panel,
+.group-change-proposals {
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--bebok-border);
+  background: var(--bebok-surface);
+}
+
+.group-settings-panel {
+  display: grid;
+  gap: 0.5rem;
+  max-height: min(35dvh, 18rem);
+  overflow-y: auto;
+  padding: 0.65rem 0.75rem;
+}
+
+:host-context(.group-settings-active) .group-settings-panel {
+  min-height: 0;
+  max-height: none;
+  flex: 1;
+  align-content: start;
+}
+
+.group-settings-panel form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: end;
+}
+
+.group-photo-proposal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: end;
+}
+
+.group-photo-proposal > label {
+  grid-column: 1 / -1;
+}
+
+.group-photo-preview {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 0.6rem;
+  object-fit: cover;
+}
+
+.button-spinner {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 2px solid color-mix(in srgb, var(--bebok-on-purple) 40%, transparent);
+  border-top-color: var(--bebok-on-purple);
+  border-radius: 50%;
+  animation: group-photo-spin 0.7s linear infinite;
+}
+
+@keyframes group-photo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.group-nickname-list {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.group-nickname-list summary {
+  padding: 0.4rem 0;
+  color: var(--bebok-ink);
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.group-nickname-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: end;
+  padding: 0.35rem 0;
+  border-top: 1px solid var(--bebok-border);
+}
+
+.group-settings-panel label {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--bebok-muted);
+  font-size: 0.75rem;
+}
+
+.group-settings-panel label:focus-within {
+  outline: 0;
+}
+
+.group-settings-panel input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.6rem;
+  background: var(--bebok-surface-soft);
+  color: var(--bebok-ink);
+  font: inherit;
+}
+
+.group-settings-panel input:focus-visible {
+  outline: 0;
+  border-color: var(--bebok-purple);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--bebok-purple) 28%, transparent);
+}
+
+.group-settings-panel button {
+  min-height: 2.3rem;
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--bebok-purple);
+  border-radius: 0.6rem;
+  background: var(--bebok-purple);
+  color: var(--bebok-on-purple);
+  cursor: pointer;
+  font: inherit;
+}
+
+.group-change-proposals {
+  display: grid;
+  max-height: min(25dvh, 13rem);
+  gap: 0.4rem;
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem;
+}
+
+.group-change-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.7rem;
+  background: var(--bebok-surface-soft);
+}
+
+.group-change-copy {
+  display: grid;
+  min-width: 0;
+  gap: 0.15rem;
+  font-size: 0.78rem;
+}
+
+.group-change-copy b,
+.group-change-copy span,
+.group-change-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-change-copy img {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+}
+
+.group-change-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.35rem;
+}
+
+.group-change-actions button {
+  padding: 0.35rem 0.55rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.5rem;
+  background: var(--bebok-surface);
+  color: var(--bebok-ink);
+  cursor: pointer;
+}

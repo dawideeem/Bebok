@@ -94,13 +94,15 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                             && !"/user/queue/errors".equals(destination)
                             && !"/user/queue/notifications".equals(destination)
                             && !"/user/queue/typing".equals(destination)
-                            && !"/user/queue/presence".equals(destination)) {
+                            && !"/user/queue/presence".equals(destination)
+                            && !"/user/queue/group-settings".equals(destination)) {
                         throw new IllegalArgumentException("Niedozwolony kanał czatu");
                     }
                 }
                 if (StompCommand.SEND.equals(accessor.getCommand())
                         && !"/app/chat.send".equals(accessor.getDestination())
                         && !"/app/chat.typing".equals(accessor.getDestination())
+                        && !"/app/chat.scratch".equals(accessor.getDestination())
                         && !"/app/chat.active".equals(accessor.getDestination())
                         && !"/app/presence.sync".equals(accessor.getDestination())) {
                     throw new IllegalArgumentException("Niedozwolony kanał czatu");

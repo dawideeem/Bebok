@@ -32,6 +32,15 @@
   white-space: nowrap;
 }
 
+.group-crown {
+  margin: 0.2rem 0 0;
+  color: var(--bebok-clay);
+  font-size: 0.76rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-panel {
   display: flex;
   min-width: 0;
@@ -214,6 +223,12 @@
     min-height: calc(4rem + env(safe-area-inset-top));
     padding: calc(0.65rem + env(safe-area-inset-top)) 3.75rem 0.65rem 0.75rem;
     background: var(--bebok-surface);
+  }
+  .chat-header.group-chat-header {
+    padding-right: 7.25rem;
+  }
+  .group-participants {
+    display: none;
   }
   .chat-header-copy {
     min-width: 0;

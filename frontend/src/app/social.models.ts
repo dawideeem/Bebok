@@ -77,7 +77,13 @@ export interface FriendRequest {
 
 export interface AppNotification {
   id: number;
-  type: 'NEW_USER_JOINED' | 'FRIEND_REQUEST' | 'NEW_MESSAGE' | 'NEW_POST' | 'NEW_COMMENT';
+  type:
+    | 'NEW_USER_JOINED'
+    | 'FRIEND_REQUEST'
+    | 'NEW_MESSAGE'
+    | 'NEW_POST'
+    | 'NEW_COMMENT'
+    | 'CROWN_TRANSFERRED';
   user: Profile;
   createdAt: string;
   read: boolean;
@@ -94,16 +100,19 @@ export interface Conversation {
   id: number;
   group?: boolean;
   name?: string | null;
+  photoUrl?: string | null;
   friend: Profile | null;
   participants?: Profile[];
   lastMessage: string;
   updatedAt: string;
+  crownTitle?: string | null;
+  crownHolder?: Profile | null;
 }
 
 export interface ChatMessage {
   id: number;
   conversationId: number;
-  senderUsername: string;
+  senderUsername: string | null;
   content: string;
   sentAt: string;
   displayedAt: string | null;
@@ -111,6 +120,11 @@ export interface ChatMessage {
   imageUrl: string | null;
   audioUrl: string | null;
   readBy: MessageReader[];
+  anonymous?: boolean;
+  scratchCovered?: boolean;
+  scratchPath?: string | null;
+  crownTitle?: string | null;
+  crownHolderUsername?: string | null;
 }
 
 export interface MessageReader {
@@ -133,4 +147,23 @@ export interface ChatTypingStatus {
   conversationId: number;
   username: string;
   typing: boolean;
+}
+
+export interface GroupChangeProposal {
+  id: number;
+  type: 'NICKNAME' | 'GROUP_NAME' | 'GROUP_PHOTO' | 'CROWN_TITLE';
+  status: 'PENDING' | 'APPROVED';
+  proposedValue: string;
+  photoUrl: string | null;
+  proposer: Profile;
+  targetUser: Profile | null;
+  createdAt: string;
+  approvals: number;
+  rejections: number;
+  ownVote: boolean | null;
+}
+
+export interface GroupChangeEvent {
+  proposal: GroupChangeProposal;
+  conversationId: number;
 }

@@ -25,4 +25,9 @@ public record PublicProfile(Long id, String username, String displayName, String
                 user.getPhotoPath() == null ? null : "/api/users/" + user.getId() + "/photo",
                 availability, user.getCustomStatus(), user.getCreatedAt(), online, user.isAdmin());
     }
+
+    public PublicProfile withDisplayName(String displayName) {
+        return new PublicProfile(
+                id, username, displayName, bio, photoUrl, availability, customStatus, createdAt, online, admin);
+    }
 }

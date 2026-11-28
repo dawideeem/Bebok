@@ -41,12 +41,14 @@ public class ChatService {
     private final ChatImageStorageService images;
     private final ChatAudioStorageService audio;
     private final UserPresenceService presence;
+    private final GroupNicknameRepository groupNicknames;
 
     public ChatService(ConversationRepository conversations, ChatMessageRepository messages,
                        ChatMessageReactionRepository messageReactions,
                        ChatMessageReadReceiptRepository readReceipts,
                        FriendshipRepository friendships, UserRepository users, UserNotificationService notifications,
-                       ChatImageStorageService images, ChatAudioStorageService audio, UserPresenceService presence) {
+                       ChatImageStorageService images, ChatAudioStorageService audio, UserPresenceService presence,
+                       GroupNicknameRepository groupNicknames) {
         this.conversations = conversations;
         this.messages = messages;
         this.messageReactions = messageReactions;
@@ -57,6 +59,7 @@ public class ChatService {
         this.images = images;
         this.audio = audio;
         this.presence = presence;
+        this.groupNicknames = groupNicknames;
     }
 
     @Transactional
@@ -97,8 +100,10 @@ public class ChatService {
         if (name.length() > 60) {
             throw new IllegalArgumentException("Nazwa grupy może mieć maksymalnie 60 znaków");
         }
+        var crownTitle = request.crownTitle() == null ? "" : request.crownTitle().trim();
         var conversation = conversations.save(new Conversation(
-                currentUser, participants, name.isEmpty() ? null : name));
+                currentUser, participants, name.isEmpty() ? null : name,
+                crownTitle.isEmpty() ? "Korona grupy" : crownTitle));
         return toView(conversation, currentUser);
     }
 
@@ -110,6 +115,20 @@ public class ChatService {
                         .thenComparing(ConversationView::id)
                         .reversed())
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public ConversationView viewConversation(Long conversationId, UserAccount user) {
+        return toView(requireConversation(conversationId, user), user);
+    }
+
+    @Transactional(readOnly = true)
+    public Path resolveGroupPhoto(Long conversationId, UserAccount user) {
+        var conversation = requireConversation(conversationId, user);
+        if (!conversation.isGroup() || conversation.getGroupPhotoPath() == null) {
+            throw new IllegalArgumentException("Nie znaleziono zdjęcia grupy");
+        }
+        return images.resolve(conversation.getGroupPhotoPath());
     }
 
     @Transactional(readOnly = true)
@@ -147,23 +166,45 @@ public class ChatService {
         if (content.isEmpty()) {
             throw new IllegalArgumentException("Wiadomość nie może być pusta");
         }
-        var message = messages.save(new ChatMessage(conversation, sender, content));
-        notifyParticipants(conversation, sender, content);
+        var anonymous = Boolean.TRUE.equals(request.anonymous());
+        var scratchCovered = Boolean.TRUE.equals(request.scratchCovered());
+        if (anonymous && !conversation.isGroup()) {
+            throw new IllegalArgumentException("Anonimowe wiadomości są dostępne tylko w grupie");
+        }
+        var message = messages.save(new ChatMessage(
+                conversation, sender, content, null, null, anonymous, scratchCovered));
+        if (!anonymous) {
+            notifyParticipants(conversation, sender, content);
+        }
         return MessageView.from(message, List.of());
     }
 
     @Transactional
     public MessageView sendImage(Long conversationId, String content, MultipartFile image, UserAccount sender)
             throws IOException {
+        return sendImage(conversationId, content, image, sender, false, false);
+    }
+
+    @Transactional
+    public MessageView sendImage(Long conversationId, String content, MultipartFile image,
+                                 UserAccount sender, boolean scratchCovered, boolean anonymous)
+            throws IOException {
         var conversation = requireConversation(conversationId, sender);
         ensureConversationFriends(conversation, sender);
+        if (anonymous && !conversation.isGroup()) {
+            throw new IllegalArgumentException("Anonimowe wiadomości są dostępne tylko w grupie");
+        }
         var messageContent = content == null ? "" : content.trim();
         if (messageContent.length() > 2000) {
             throw new IllegalArgumentException("Wiadomość może mieć maksymalnie 2000 znaków");
         }
         var imagePath = images.store(image);
-        var message = messages.save(new ChatMessage(conversation, sender, messageContent, imagePath));
-        notifyParticipants(conversation, sender, messageContent.isEmpty() ? "📷 Zdjęcie" : messageContent);
+        var message = messages.save(new ChatMessage(
+                conversation, sender, messageContent, imagePath, null, anonymous, scratchCovered));
+        if (!anonymous) {
+            notifyParticipants(
+                    conversation, sender, messageContent.isEmpty() ? "📷 Zdjęcie" : messageContent);
+        }
         return MessageView.from(message, List.of());
     }
 
@@ -227,9 +268,68 @@ public class ChatService {
         } else {
             messageReactions.save(new ChatMessageReaction(message, user, emoji));
         }
-        return MessageView.from(message, reactionViews(
-                        messageReactions.findByMessage_IdOrderByIdAsc(messageId)),
+        var updatedReactions = messageReactions.findByMessage_IdOrderByIdAsc(messageId);
+        updateCrownFromReactions(conversation);
+        return MessageView.from(message, reactionViews(updatedReactions),
                 readerViewsByMessageIds(List.of(messageId)).getOrDefault(messageId, List.of()));
+    }
+
+    @Transactional
+    public MessageView updateScratch(Long conversationId, Long messageId, String path, UserAccount user) {
+        var conversation = requireConversation(conversationId, user);
+        ensureConversationFriends(conversation, user);
+        var message = messages.findById(messageId)
+                .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono wiadomości"));
+        if (!message.getConversation().getId().equals(conversationId)
+                || !message.isScratchCovered()
+                || message.getSender().getId().equals(user.getId())) {
+            throw new IllegalArgumentException("Tej wiadomości nie można teraz zdrapywać");
+        }
+        var normalizedPath = path.trim();
+        if (normalizedPath.length() > 50_000
+                || !normalizedPath.startsWith("[")
+                || !normalizedPath.endsWith("]")) {
+            throw new IllegalArgumentException("Nieprawidłowa ścieżka zdrapki");
+        }
+        message.updateScratchPath(normalizedPath);
+        return MessageView.from(message, reactionViews(messageReactions.findByMessage_IdOrderByIdAsc(messageId)));
+    }
+
+    private void updateCrownFromReactions(Conversation conversation) {
+        if (!conversation.isGroup()) {
+            return;
+        }
+        var groupMessages = messages.findByConversation(conversation).stream()
+                .filter(message -> !message.isAnonymous())
+                .toList();
+        if (groupMessages.isEmpty()) {
+            return;
+        }
+        var reactionCounts = messageReactions.findByMessage_IdIn(
+                        groupMessages.stream().map(ChatMessage::getId).toList()).stream()
+                .filter(reaction -> !reaction.getUser().getId().equals(reaction.getMessage().getSender().getId()))
+                .collect(Collectors.groupingBy(
+                        reaction -> reaction.getMessage().getId(),
+                        Collectors.mapping(
+                                reaction -> reaction.getUser().getId(),
+                                Collectors.toSet())));
+        var winner = groupMessages.stream()
+                .filter(message -> !reactionCounts.getOrDefault(message.getId(), Set.of()).isEmpty())
+                .max(Comparator
+                        .comparingLong((ChatMessage candidate) ->
+                                reactionCounts.getOrDefault(candidate.getId(), Set.of()).size())
+                        .thenComparing(ChatMessage::getSentAt)
+                        .thenComparing(ChatMessage::getId))
+                .orElse(null);
+        if (winner == null
+                || (conversation.getCrownHolder() != null
+                && conversation.getCrownHolder().getId().equals(winner.getSender().getId()))) {
+            return;
+        }
+        var previousHolder = conversation.getCrownHolder();
+        conversation.transferCrown(winner.getSender());
+        conversations.save(conversation);
+        notifications.notifyCrownTransfer(previousHolder, winner.getSender(), conversation.getId());
     }
 
     @Transactional
@@ -362,9 +462,16 @@ public class ChatService {
 
     private ConversationView toView(Conversation conversation, UserAccount user) {
         var lastMessage = messages.findTop1ByConversationOrderByIdDesc(conversation).stream().findFirst();
+        var nicknames = groupNicknames.findByConversation(conversation).stream()
+                .collect(Collectors.toMap(nickname -> nickname.getUser().getId(), GroupNickname::getNickname));
         var participants = conversation.getParticipants().stream()
-                .map(participant -> PublicProfile.from(
-                        participant, presence.isOnline(participant.getUsername())))
+                .map(participant -> {
+                    var profile = PublicProfile.from(
+                            participant, presence.isOnline(participant.getUsername()));
+                    return conversation.isGroup() && nicknames.containsKey(participant.getId())
+                            ? profile.withDisplayName(nicknames.get(participant.getId()))
+                            : profile;
+                })
                 .toList();
         var friend = conversation.isGroup()
                 ? null
@@ -377,6 +484,9 @@ public class ChatService {
                 conversation.isGroup(),
                 conversation.getName(),
                 friend,
+                conversation.getGroupPhotoPath() == null
+                        ? null
+                        : "/api/chats/" + conversation.getId() + "/settings/photo",
                 participants,
                 lastMessage.map(message -> {
                     if (!message.getContent().isEmpty()) {
@@ -387,6 +497,12 @@ public class ChatService {
                     }
                     return message.getAudioPath() != null ? "🎤 Głosówka" : "";
                 }).orElse(""),
-                lastMessage.map(ChatMessage::getSentAt).orElse(conversation.getCreatedAt()));
+                lastMessage.map(ChatMessage::getSentAt).orElse(conversation.getCreatedAt()),
+                conversation.getCrownTitle(),
+                conversation.getCrownHolder() == null
+                        ? null
+                        : PublicProfile.from(
+                                conversation.getCrownHolder(),
+                                presence.isOnline(conversation.getCrownHolder().getUsername())));
     }
 }

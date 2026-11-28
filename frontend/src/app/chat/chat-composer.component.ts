@@ -23,6 +23,9 @@ type MessageForm = FormGroup<{ content: FormControl<string> }>;
 export class ChatComposerComponent {
   readonly form = input.required<MessageForm>();
   readonly connected = input(false);
+  readonly group = input(false);
+  readonly scratchMode = input(false);
+  readonly anonymousMode = input(false);
   readonly sendingImage = input(false);
   readonly recordingVoice = input(false);
   readonly recordingDuration = input('');
@@ -31,6 +34,7 @@ export class ChatComposerComponent {
   readonly focused = signal(false);
   readonly actionsExpanded = signal(false);
   readonly emojiPickerOpen = signal(false);
+  readonly featurePickerOpen = signal(false);
   readonly messageEmojis = MESSAGE_EMOJIS;
   private readonly messageInput = viewChild<ElementRef<HTMLTextAreaElement>>('messageInput');
 
@@ -41,6 +45,7 @@ export class ChatComposerComponent {
   readonly voiceStopped = output<void>();
   readonly voiceCancelled = output<void>();
   readonly emojiPickerOpened = output<void>();
+  readonly modeToggled = output<'scratch' | 'anonymous'>();
 
   private readonly resetForConversation = effect(() => {
     this.conversationId();
@@ -80,5 +85,27 @@ export class ChatComposerComponent {
     input?.focus();
     const cursor = start + emoji.length;
     input?.setSelectionRange(cursor, cursor);
+  }
+
+  selectMode(mode: 'scratch' | 'anonymous'): void {
+    this.modeToggled.emit(mode);
+    this.featurePickerOpen.set(false);
+  }
+
+  onEnterKey(event: Event): void {
+    const keyboardEvent = event as KeyboardEvent;
+    if (keyboardEvent.shiftKey || keyboardEvent.isComposing) {
+      return;
+    }
+    keyboardEvent.preventDefault();
+    if (
+      this.form().valid &&
+      this.connected() &&
+      !this.recordingVoice() &&
+      !this.sendingVoice()
+    ) {
+      this.featurePickerOpen.set(false);
+      this.submitRequested.emit();
+    }
   }
 }

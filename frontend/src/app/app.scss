@@ -22,4 +22,15 @@
     min-height: 0;
     transform: translateY(var(--chat-viewport-top, 0px));
   }
+
+  :host(.chat-active) .notice {
+    position: fixed;
+    top: calc(4.5rem + env(safe-area-inset-top, 0px));
+    right: auto;
+    left: 50%;
+    width: calc(100% - 1.5rem);
+    max-width: 32rem;
+    margin: 0;
+    transform: translateX(-50%);
+  }
 }

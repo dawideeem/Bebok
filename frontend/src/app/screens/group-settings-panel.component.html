@@ -1,0 +1,115 @@
+@if (app().groupSettingsOpen()) {
+  <section class="group-settings-panel" aria-label="Ustawienia grupy">
+    <form
+      (submit)="
+        $event.preventDefault();
+        app().proposeGroupChange('GROUP_NAME', app().groupSettingsName.value)
+      "
+    >
+      <label>
+        Nazwa grupy
+        <input [formControl]="app().groupSettingsName" maxlength="60" />
+      </label>
+      <button type="submit" [disabled]="app().proposingGroupChange()">Zaproponuj</button>
+    </form>
+    <form
+      (submit)="
+        $event.preventDefault();
+        app().proposeGroupChange('CROWN_TITLE', app().groupSettingsCrownTitle.value)
+      "
+    >
+      <label>
+        Tytuł korony
+        <input [formControl]="app().groupSettingsCrownTitle" maxlength="60" />
+      </label>
+      <button type="submit" [disabled]="app().proposingGroupChange()">Zaproponuj</button>
+    </form>
+    <div class="group-photo-proposal">
+      <label>
+        Zdjęcie grupy
+        <input
+          #groupPhotoInput
+          type="file"
+          accept="image/png,image/jpeg"
+          (change)="selectGroupPhoto($event)"
+        />
+      </label>
+      @if (groupPhotoPreviewUrl(); as previewUrl) {
+        <img class="group-photo-preview" [src]="previewUrl" alt="Podgląd nowego zdjęcia grupy" />
+      }
+      <button
+        type="button"
+        [disabled]="!selectedGroupPhoto() || app().proposingGroupChange()"
+        (click)="proposeSelectedGroupPhoto(groupPhotoInput)"
+      >
+        @if (app().proposingGroupChange()) {
+          <span class="button-spinner" aria-hidden="true"></span>
+          Przesyłanie…
+        } @else {
+          Zatwierdź zdjęcie
+        }
+      </button>
+    </div>
+    <details class="group-nickname-list">
+      <summary>Pseudonimy uczestników ({{ conversation().participants?.length ?? 0 }})</summary>
+      @for (participant of conversation().participants ?? []; track participant.id) {
+        <div class="group-nickname-row">
+          <label>
+            {{ participant.username }}
+            <input
+              maxlength="30"
+              [value]="nicknameValue(participant.id, participant.displayName)"
+              (input)="updateNickname(participant.id, $event)"
+            />
+          </label>
+          <button
+            type="button"
+            [disabled]="app().proposingGroupChange()"
+            (click)="proposeNickname(participant.id, participant.displayName)"
+          >
+            Zaproponuj
+          </button>
+        </div>
+      }
+    </details>
+  </section>
+}
+@if (!app().groupSettingsOpen() && app().groupChangeProposals().length) {
+  <section class="group-change-proposals" aria-label="Zmiany oczekujące na zgodę">
+    @for (proposal of app().groupChangeProposals(); track proposal.id) {
+      <article class="group-change-card">
+        <div class="group-change-copy">
+          <strong>{{ app().groupChangeLabel(proposal.type) }}</strong>
+          <span>{{ proposal.proposer.displayName }} proponuje:</span>
+          @if (proposal.targetUser) {
+            <span>dla {{ proposal.targetUser.displayName }}</span>
+          }
+          @if (proposal.photoUrl) {
+            <img [src]="proposal.photoUrl" alt="Proponowane zdjęcie grupy" />
+          } @else {
+            <b>{{ proposal.proposedValue }}</b>
+          }
+          <small>Tak: {{ proposal.approvals }} · Nie: {{ proposal.rejections }}</small>
+        </div>
+        @if (proposal.proposer.id !== app().auth.currentUser()?.id) {
+          <div class="group-change-actions">
+            <button
+              type="button"
+              [disabled]="proposal.ownVote !== null"
+              (click)="app().voteGroupChange(proposal, true)"
+            >
+              Tak
+            </button>
+            <button
+              type="button"
+              [disabled]="proposal.ownVote !== null"
+              (click)="app().voteGroupChange(proposal, false)"
+            >
+              Nie
+            </button>
+          </div>
+        }
+      </article>
+    }
+  </section>
+}

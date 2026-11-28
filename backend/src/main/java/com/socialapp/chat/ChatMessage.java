@@ -35,6 +35,15 @@ public class ChatMessage {
 
     private String audioPath;
 
+    @Column(name = "anonymous_message", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean anonymous;
+
+    @Column(name = "scratch_covered", nullable = false, columnDefinition = "boolean not null default false")
+    private boolean scratchCovered;
+
+    @Column(name = "scratch_path", columnDefinition = "TEXT")
+    private String scratchPath;
+
     @Column(nullable = false, updatable = false)
     private Instant sentAt = Instant.now();
 
@@ -53,11 +62,19 @@ public class ChatMessage {
 
     public ChatMessage(Conversation conversation, UserAccount sender, String content,
                        String imagePath, String audioPath) {
+        this(conversation, sender, content, imagePath, audioPath, false, false);
+    }
+
+    public ChatMessage(Conversation conversation, UserAccount sender, String content,
+                       String imagePath, String audioPath, boolean anonymous,
+                       boolean scratchCovered) {
         this.conversation = conversation;
         this.sender = sender;
         this.content = content;
         this.imagePath = imagePath;
         this.audioPath = audioPath;
+        this.anonymous = anonymous;
+        this.scratchCovered = scratchCovered;
     }
 
     public Long getId() { return id; }
@@ -66,7 +83,11 @@ public class ChatMessage {
     public String getContent() { return content; }
     public String getImagePath() { return imagePath; }
     public String getAudioPath() { return audioPath; }
+    public boolean isAnonymous() { return anonymous; }
+    public boolean isScratchCovered() { return scratchCovered; }
+    public String getScratchPath() { return scratchPath; }
     public Instant getSentAt() { return sentAt; }
     public Instant getDisplayedAt() { return displayedAt; }
     public void markDisplayed(Instant displayedAt) { this.displayedAt = displayedAt; }
+    public void updateScratchPath(String scratchPath) { this.scratchPath = scratchPath; }
 }

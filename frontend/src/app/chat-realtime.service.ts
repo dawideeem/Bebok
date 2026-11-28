@@ -7,7 +7,27 @@ import {
   MessageReader,
   MessageReaction,
   PresenceUpdate,
+  GroupChangeEvent,
 } from './social.models';
+
+function readGroupChangeEvent(frame: IMessage): GroupChangeEvent | null {
+  try {
+    const parsed: unknown = JSON.parse(frame.body);
+    if (!parsed || typeof parsed !== 'object') {
+      return null;
+    }
+    const event = parsed as Record<string, unknown>;
+    const proposal = event['proposal'];
+    return proposal &&
+      typeof proposal === 'object' &&
+      typeof event['conversationId'] === 'number' &&
+      typeof (proposal as Record<string, unknown>)['id'] === 'number'
+      ? (parsed as GroupChangeEvent)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 function isMessageReaction(value: unknown): value is MessageReaction {
   if (!value || typeof value !== 'object') {
@@ -41,7 +61,7 @@ function isChatMessage(value: unknown): value is ChatMessage {
   return (
     typeof message['id'] === 'number' &&
     typeof message['conversationId'] === 'number' &&
-    typeof message['senderUsername'] === 'string' &&
+    (message['senderUsername'] === null || typeof message['senderUsername'] === 'string') &&
     typeof message['content'] === 'string' &&
     typeof message['sentAt'] === 'string' &&
     (message['displayedAt'] === null || typeof message['displayedAt'] === 'string') &&
@@ -115,7 +135,8 @@ function isAppNotification(value: unknown): value is AppNotification {
       notification['type'] === 'FRIEND_REQUEST' ||
       notification['type'] === 'NEW_MESSAGE' ||
       notification['type'] === 'NEW_POST' ||
-      notification['type'] === 'NEW_COMMENT') &&
+      notification['type'] === 'NEW_COMMENT' ||
+      notification['type'] === 'CROWN_TRANSFERRED') &&
     typeof notification['createdAt'] === 'string' &&
     typeof notification['read'] === 'boolean' &&
     !!user &&
@@ -134,6 +155,7 @@ export class ChatRealtimeService {
   readonly messages = signal<ChatMessage[]>([]);
   readonly typingStatuses = signal<ChatTypingStatus[]>([]);
   readonly connectionState = signal<'disconnected' | 'connecting' | 'connected'>('disconnected');
+  readonly groupSettingsEvent = signal<GroupChangeEvent | null>(null);
   private client?: Client;
   private connectionPromise?: Promise<void>;
   private activeConversationId: number | null = null;
@@ -232,6 +254,12 @@ export class ChatRealtimeService {
               onPresence(update);
             }
           });
+          this.client?.subscribe('/user/queue/group-settings', (frame) => {
+            const event = readGroupChangeEvent(frame);
+            if (event) {
+              this.groupSettingsEvent.set(event);
+            }
+          });
           this.client?.publish({ destination: '/app/presence.sync', body: '{}' });
           this.publishActiveConversation();
         },
@@ -258,13 +286,27 @@ export class ChatRealtimeService {
     }
   }
 
-  send(conversationId: number, content: string): void {
+  send(
+    conversationId: number,
+    content: string,
+    options: { scratchCovered?: boolean; anonymous?: boolean } = {},
+  ): void {
     if (!this.client?.connected) {
       throw new Error('Połączenie z czatem nie jest gotowe');
     }
     this.client.publish({
       destination: '/app/chat.send',
-      body: JSON.stringify({ conversationId, content }),
+      body: JSON.stringify({ conversationId, content, ...options }),
+    });
+  }
+
+  sendScratchProgress(conversationId: number, messageId: number, path: string): void {
+    if (!this.client?.connected) {
+      return;
+    }
+    this.client.publish({
+      destination: '/app/chat.scratch',
+      body: JSON.stringify({ conversationId, messageId, path }),
     });
   }
 

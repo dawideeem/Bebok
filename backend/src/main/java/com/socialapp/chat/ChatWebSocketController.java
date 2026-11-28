@@ -45,6 +45,16 @@ public class ChatWebSocketController {
                 .forEach(username -> messaging.convertAndSendToUser(username, "/queue/typing", status));
     }
 
+    @MessageMapping("/chat.scratch")
+    public void scratch(@Valid ScratchUpdateRequest request, Authentication authentication) {
+        UserAccount user = users.requireByUsername(authentication.getName());
+        var message = chats.updateScratch(
+                request.conversationId(), request.messageId(), request.path(), user);
+        for (var username : chats.participantUsernames(request.conversationId(), user)) {
+            messaging.convertAndSendToUser(username, "/queue/messages", message);
+        }
+    }
+
     @MessageMapping("/chat.active")
     public void activeConversation(
             ActiveChatRequest request,

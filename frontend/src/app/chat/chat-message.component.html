@@ -13,7 +13,7 @@
     } @else {
       <app-profile-avatar
         class="message-sender-avatar"
-        [displayName]="message().senderUsername"
+        [displayName]="message().anonymous ? '?' : (message().senderUsername ?? '?')"
         [photoUrl]="null"
       />
     }
@@ -39,8 +39,8 @@
       <img
         class="message-image"
         [src]="message().imageUrl"
-        [alt]="'Zdjęcie od ' + message().senderUsername"
-        (load)="contentLoaded.emit()"
+        [alt]="'Zdjęcie od ' + senderDisplayName()"
+        (load)="onMessageImageLoaded()"
       />
     }
     @if (message().audioUrl) {
@@ -49,12 +49,24 @@
         controls
         preload="metadata"
         [src]="message().audioUrl"
-        [attr.aria-label]="'Głosówka od ' + message().senderUsername"
+        [attr.aria-label]="'Głosówka od ' + senderDisplayName()"
         (loadedmetadata)="contentLoaded.emit()"
       ></audio>
     }
     @if (message().content) {
       <p>{{ message().content }}</p>
+    }
+    @if (message().scratchCovered) {
+      <canvas
+        #scratchCanvas
+        class="scratch-canvas"
+        [class.scratch-owner]="mine()"
+        aria-label="Zdrap warstwę, aby odkryć wiadomość"
+        (pointerdown)="onScratchStart($event)"
+        (pointermove)="onScratchMove($event)"
+        (pointerup)="onScratchEnd($event)"
+        (pointercancel)="onScratchEnd($event)"
+      ></canvas>
     }
     <div
       class="message-meta-collapse"

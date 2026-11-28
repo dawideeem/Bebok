@@ -37,6 +37,41 @@
     opacity 140ms ease;
 }
 
+.message-feature-toggle.selected {
+  background: var(--bebok-purple);
+  color: var(--bebok-on-purple);
+}
+
+.message-mode-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.75rem;
+  border-top: 1px solid var(--bebok-border);
+  background: var(--bebok-surface);
+}
+
+.message-mode-option {
+  display: inline-flex;
+  min-height: 2.2rem;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 999px;
+  background: var(--bebok-surface);
+  color: var(--bebok-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+}
+
+.message-mode-option.selected {
+  border-color: var(--bebok-purple);
+  background: var(--bebok-surface-soft);
+}
+
 .composer .composer-actions-toggle,
 .composer .mobile-emoji-toggle {
   display: none;

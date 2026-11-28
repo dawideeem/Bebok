@@ -22,6 +22,16 @@
         <mat-label>Nazwa grupy (opcjonalnie)</mat-label>
         <input matInput [formControl]="app().groupName" maxlength="60" />
       </mat-form-field>
+      <mat-form-field appearance="outline">
+        <mat-label>Tytuł korony</mat-label>
+        <input
+          matInput
+          [formControl]="app().groupCrownTitle"
+          maxlength="60"
+          placeholder="np. Dyżurny Błazen"
+        />
+        <mat-hint>Domyślnie: Korona grupy</mat-hint>
+      </mat-form-field>
       <fieldset>
         <legend>Wybierz co najmniej dwie osoby</legend>
         @for (friend of app().friends(); track friend.id) {
@@ -58,7 +68,7 @@
         @if (conversation.group) {
           <app-profile-avatar
             [displayName]="app().conversationTitle(conversation)"
-            [photoUrl]="null"
+            [photoUrl]="conversation.photoUrl ?? null"
           />
         } @else if (conversation.friend; as friend) {
           <app-profile-avatar [displayName]="friend.displayName" [photoUrl]="friend.photoUrl" />

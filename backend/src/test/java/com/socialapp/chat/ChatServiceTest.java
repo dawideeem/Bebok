@@ -9,11 +9,17 @@ import com.socialapp.user.UserPresenceService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -32,9 +38,10 @@ class ChatServiceTest {
     private final ChatImageStorageService images = mock(ChatImageStorageService.class);
     private final ChatAudioStorageService audio = mock(ChatAudioStorageService.class);
     private final UserPresenceService presence = mock(UserPresenceService.class);
+    private final GroupNicknameRepository groupNicknames = mock(GroupNicknameRepository.class);
     private final ChatService service = new ChatService(
             conversations, messages, messageReactions, readReceipts,
-            friendships, users, notifications, images, audio, presence);
+            friendships, users, notifications, images, audio, presence, groupNicknames);
 
     @Test
     void doesNotOpenConversationWithNonFriend() {
@@ -212,5 +219,126 @@ class ChatServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> service.send(new SendMessageRequest(7L, "Hello!"), outsider));
         verify(messages, never()).save(any(ChatMessage.class));
+    }
+
+    @Test
+    void hidesAnonymousGroupMessageAuthorAndSkipsActorNotification() {
+        var sender = mock(UserAccount.class);
+        var participant = mock(UserAccount.class);
+        var conversation = mock(Conversation.class);
+        when(conversations.findById(9L)).thenReturn(Optional.of(conversation));
+        when(conversation.includes(sender)).thenReturn(true);
+        when(conversation.isGroup()).thenReturn(true);
+        when(conversation.getId()).thenReturn(9L);
+        when(conversation.getParticipants()).thenReturn(List.of(sender, participant));
+        when(messages.save(any(ChatMessage.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.send(
+                new SendMessageRequest(9L, "Sekret", false, true), sender);
+
+        assertTrue(result.anonymous());
+        assertNull(result.senderUsername());
+        verify(notifications, never()).notifyNewMessage(any(), any(), any(), any());
+    }
+
+    @Test
+    void recipientCanUpdateScratchProgress() {
+        var sender = mock(UserAccount.class);
+        var recipient = mock(UserAccount.class);
+        var conversation = mock(Conversation.class);
+        when(sender.getId()).thenReturn(1L);
+        when(recipient.getId()).thenReturn(2L);
+        when(conversation.includes(recipient)).thenReturn(true);
+        when(conversation.isGroup()).thenReturn(false);
+        when(conversation.otherUser(recipient)).thenReturn(sender);
+        when(conversation.getId()).thenReturn(7L);
+        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        var friendship = mock(Friendship.class);
+        when(friendship.getStatus()).thenReturn(Friendship.Status.ACCEPTED);
+        when(friendships.findBetween(recipient, sender)).thenReturn(List.of(friendship));
+        var message = new ChatMessage(
+                conversation, sender, "Niespodzianka", null, null, false, true);
+        when(messages.findById(11L)).thenReturn(Optional.of(message));
+        when(messageReactions.findByMessage_IdOrderByIdAsc(11L)).thenReturn(List.of());
+
+        var path = "[{\"x\":10,\"y\":20,\"break\":true}]";
+        var result = service.updateScratch(7L, 11L, path, recipient);
+
+        assertEquals(path, result.scratchPath());
+        assertFalse(result.anonymous());
+    }
+
+    @Test
+    void transfersCrownAfterEnoughPeerReactions() {
+        var holder = mock(UserAccount.class);
+        var challenger = mock(UserAccount.class);
+        var voterOne = mock(UserAccount.class);
+        var voterTwo = mock(UserAccount.class);
+        when(holder.getId()).thenReturn(1L);
+        when(holder.getUsername()).thenReturn("holder");
+        when(challenger.getId()).thenReturn(2L);
+        when(challenger.getUsername()).thenReturn("challenger");
+        when(voterOne.getId()).thenReturn(3L);
+        when(voterOne.getUsername()).thenReturn("one");
+        when(voterTwo.getId()).thenReturn(4L);
+        when(voterTwo.getUsername()).thenReturn("two");
+        var conversation = new Conversation(
+                holder, Set.of(holder, challenger, voterOne, voterTwo), "Paczka", "Król dramatu");
+        ReflectionTestUtils.setField(conversation, "id", 7L);
+        var message = new ChatMessage(
+                conversation, challenger, "Moja zwykła wiadomość", null, null, false, false);
+        ReflectionTestUtils.setField(message, "id", 12L);
+        var reactions = List.of(
+                new ChatMessageReaction(message, voterOne, "👍"),
+                new ChatMessageReaction(message, voterTwo, "😂"),
+                new ChatMessageReaction(message, holder, "😮"));
+        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        when(messages.findById(12L)).thenReturn(Optional.of(message));
+        when(messages.findByConversation(conversation)).thenReturn(List.of(message));
+        when(messageReactions.findByMessageAndUser(message, voterTwo)).thenReturn(Optional.empty());
+        when(messageReactions.findByMessage_IdOrderByIdAsc(12L)).thenReturn(reactions);
+        when(messageReactions.findByMessage_IdIn(List.of(12L))).thenReturn(reactions);
+
+        var result = service.toggleReaction(7L, 12L, "👍", voterTwo);
+
+        assertEquals("challenger", conversation.getCrownHolder().getUsername());
+        assertEquals("challenger", result.crownHolderUsername());
+        verify(notifications).notifyCrownTransfer(holder, challenger, 7L);
+    }
+
+    @Test
+    void awardsCrownToNewerMessageWhenReactionCountsTie() {
+        var holder = mock(UserAccount.class);
+        var challenger = mock(UserAccount.class);
+        var other = mock(UserAccount.class);
+        when(holder.getId()).thenReturn(1L);
+        when(holder.getUsername()).thenReturn("holder");
+        when(challenger.getId()).thenReturn(2L);
+        when(challenger.getUsername()).thenReturn("challenger");
+        when(other.getId()).thenReturn(3L);
+        when(other.getUsername()).thenReturn("other");
+        var conversation = new Conversation(
+                holder, Set.of(holder, challenger, other), "Paczka", "Korona grupy");
+        ReflectionTestUtils.setField(conversation, "id", 7L);
+        var older = new ChatMessage(conversation, holder, "Starsze");
+        var newer = new ChatMessage(conversation, challenger, "Nowsze");
+        ReflectionTestUtils.setField(older, "id", 11L);
+        ReflectionTestUtils.setField(newer, "id", 12L);
+        ReflectionTestUtils.setField(older, "sentAt", Instant.parse("2026-01-01T10:00:00Z"));
+        ReflectionTestUtils.setField(newer, "sentAt", Instant.parse("2026-01-01T10:01:00Z"));
+        var reactions = List.of(
+                new ChatMessageReaction(older, challenger, "👍"),
+                new ChatMessageReaction(newer, holder, "👍"));
+        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        when(messages.findById(12L)).thenReturn(Optional.of(newer));
+        when(messages.findByConversation(conversation)).thenReturn(List.of(older, newer));
+        when(messageReactions.findByMessageAndUser(newer, holder)).thenReturn(Optional.empty());
+        when(messageReactions.findByMessage_IdOrderByIdAsc(12L)).thenReturn(List.of(reactions.get(1)));
+        when(messageReactions.findByMessage_IdIn(List.of(11L, 12L))).thenReturn(reactions);
+
+        service.toggleReaction(7L, 12L, "👍", holder);
+
+        assertEquals("challenger", conversation.getCrownHolder().getUsername());
+        verify(notifications).notifyCrownTransfer(holder, challenger, 7L);
     }
 }

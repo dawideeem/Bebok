@@ -9,21 +9,25 @@ import {
   input,
   viewChild,
 } from '@angular/core';
+import { ReactiveFormsModule } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
 import type { App } from '../app';
 import { ChatComposerComponent } from '../chat/chat-composer.component';
 import { ChatMessageComponent } from '../chat/chat-message.component';
 import { ProfileAvatar } from '../profile-avatar';
 import { ConversationListComponent } from './conversation-list.component';
+import { GroupSettingsPanelComponent } from './group-settings-panel.component';
 
 @Component({
   selector: 'app-chat-screen',
   imports: [
     MatButtonModule,
+    ReactiveFormsModule,
     ProfileAvatar,
     ChatMessageComponent,
     ChatComposerComponent,
     ConversationListComponent,
+    GroupSettingsPanelComponent,
   ],
   templateUrl: './chat-screen.component.html',
   styleUrl: './chat-screen.component.scss',

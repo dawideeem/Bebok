@@ -50,6 +50,8 @@ import {
   PresenceUpdate,
   Profile,
   SocialPost,
+  GroupChangeEvent,
+  GroupChangeProposal,
 } from './social.models';
 
 type Panel = 'home' | 'chat' | 'people' | 'profile' | 'settings' | 'admin';
@@ -86,6 +88,8 @@ const MAX_VOICE_MESSAGE_BYTES = 5 * 1024 * 1024;
     '[class.chat-active]': "activePanel() === 'chat' && !!auth.currentUser()",
     '[class.chat-list-active]':
       "activePanel() === 'chat' && !!auth.currentUser() && mobileConversationListOpen()",
+    '[class.group-settings-active]':
+      "activePanel() === 'chat' && !!auth.currentUser() && !!selectedConversation()?.group && groupSettingsOpen()",
   },
   selector: 'app-root',
   styleUrl: './app.scss',
@@ -116,6 +120,11 @@ export class App {
   readonly mobileMenuOpen = signal(false);
   readonly groupCreationOpen = signal(false);
   readonly selectedGroupMemberIds = signal<Set<number>>(new Set());
+  readonly groupSettingsOpen = signal(false);
+  readonly groupChangeProposals = signal<GroupChangeProposal[]>([]);
+  readonly proposingGroupChange = signal(false);
+  readonly scratchMessageMode = signal(false);
+  readonly anonymousMessageMode = signal(false);
   readonly reactionPickerMessageId = signal<number | null>(null);
   private readonly messageMetaOverrides = signal(new Map<number, boolean>());
   readonly pendingReactionMessageIds = signal<Set<number>>(new Set());
@@ -186,11 +195,22 @@ export class App {
   private profilePostsRequestId = 0;
   private feedRequestId = 0;
   private feedSearchTimer?: ReturnType<typeof setTimeout>;
+  private errorNoticeTimer?: ReturnType<typeof setTimeout>;
+  private successNoticeTimer?: ReturnType<typeof setTimeout>;
   private profileReturnPanel: Panel = 'home';
   private followStatusRequestId = 0;
   private accountSettingsLoaded = false;
   private realtimeHasConnected = false;
   readonly groupName = this.formBuilder.nonNullable.control('', [Validators.maxLength(60)]);
+  readonly groupCrownTitle = this.formBuilder.nonNullable.control('', [
+    Validators.maxLength(60),
+  ]);
+  readonly groupSettingsName = this.formBuilder.nonNullable.control('', [
+    Validators.maxLength(60),
+  ]);
+  readonly groupSettingsCrownTitle = this.formBuilder.nonNullable.control('', [
+    Validators.maxLength(60),
+  ]);
   private readonly chatScreen = viewChild(ChatScreenComponent);
   private typingTimer?: ReturnType<typeof setTimeout>;
   private typingConversationId?: number;
@@ -221,7 +241,10 @@ export class App {
     const username = this.auth.currentUser()?.username.toLowerCase();
     return username
       ? (this.visibleMessages()
-          .filter((message) => message.senderUsername.toLowerCase() !== username)
+          .filter(
+            (message) =>
+              message.anonymous || message.senderUsername?.toLowerCase() !== username,
+          )
           .at(-1)?.id ?? null)
       : null;
   });
@@ -254,11 +277,13 @@ export class App {
   readonly friendTyping = computed(() => this.typingParticipants().length > 0);
   private readonly messageScrollKey = computed(() => {
     const messages = this.visibleMessages();
-    return `${this.activePanel()}:${this.mobileConversationListOpen()}:${this.conversationSelectionVersion()}:${this.selectedConversation()?.id ?? ''}:${messages.length}:${
+    return `${this.activePanel()}:${this.mobileConversationListOpen()}:${this.conversationSelectionVersion()}:${this.selectedConversation()?.id ?? ''}:${this.messageHistoryLoadedId() ?? ''}:${messages.length}:${
       messages.at(-1)?.id ?? ''
     }`;
   });
   private readonly conversationSelectionVersion = signal(0);
+  private readonly messageHistoryLoadedId = signal<number | null>(null);
+  private forcedScrollConversationId: number | null = null;
   private lastMessageScrollKey = '';
   private preserveMessageScroll = false;
   private messageHistoryRequestId = 0;
@@ -310,6 +335,32 @@ export class App {
       if (this.feedSearchTimer) {
         clearTimeout(this.feedSearchTimer);
       }
+      if (this.errorNoticeTimer) {
+        clearTimeout(this.errorNoticeTimer);
+      }
+      if (this.successNoticeTimer) {
+        clearTimeout(this.successNoticeTimer);
+      }
+    });
+    effect(() => {
+      const message = this.errorMessage();
+      if (this.errorNoticeTimer) {
+        clearTimeout(this.errorNoticeTimer);
+        this.errorNoticeTimer = undefined;
+      }
+      if (message) {
+        this.errorNoticeTimer = setTimeout(() => this.errorMessage.set(''), 3000);
+      }
+    });
+    effect(() => {
+      const message = this.successMessage();
+      if (this.successNoticeTimer) {
+        clearTimeout(this.successNoticeTimer);
+        this.successNoticeTimer = undefined;
+      }
+      if (message) {
+        this.successNoticeTimer = setTimeout(() => this.successMessage.set(''), 3000);
+      }
     });
     effect(() => {
       const conversationId =
@@ -340,8 +391,19 @@ export class App {
           this.preserveMessageScroll = false;
         } else {
           this.shouldStickToMessageBottom = true;
-          this.scheduleMessageScrollToBottom(messageList);
+          const conversationId = this.selectedConversation()?.id;
+          this.scheduleMessageScrollToBottom(
+            messageList,
+            this.forcedScrollConversationId === conversationId,
+            this.messageHistoryLoadedId() === conversationId,
+          );
         }
+      }
+    });
+    effect(() => {
+      const event = this.realtime.groupSettingsEvent();
+      if (event) {
+        this.handleGroupSettingsEvent(event);
       }
     });
     afterNextRender(() => {
@@ -450,7 +512,9 @@ export class App {
   onMessageListScroll(): void {
     const messageList = this.chatScreen()?.messageListElement();
     if (messageList) {
+      const forcingConversation = this.forcedScrollConversationId === this.selectedConversation()?.id;
       this.shouldStickToMessageBottom =
+        forcingConversation ||
         messageList.scrollHeight - messageList.clientHeight - messageList.scrollTop <= 24;
     }
     if (
@@ -510,8 +574,16 @@ export class App {
 
   onChatLayoutChanged(): void {
     const messageList = this.chatScreen()?.messageListElement();
-    if (messageList && this.shouldStickToMessageBottom) {
-      this.scheduleMessageScrollToBottom(messageList);
+    if (messageList) {
+      const conversationId = this.selectedConversation()?.id;
+      const forcing = this.forcedScrollConversationId === conversationId;
+      if (this.shouldStickToMessageBottom || forcing) {
+        this.scheduleMessageScrollToBottom(
+          messageList,
+          forcing,
+          this.messageHistoryLoadedId() === conversationId,
+        );
+      }
     }
   }
 
@@ -562,17 +634,30 @@ export class App {
   private updateConversationPreview(message: ChatMessage): void {
     const updatedAt = Date.parse(message.sentAt);
     const lastMessage =
-      message.content || (message.imageUrl ? '📷 Zdjęcie' : message.audioUrl ? '🎤 Głosówka' : '');
+      (message.anonymous ? 'Anonim: ' : '') +
+      (message.content || (message.imageUrl ? '📷 Zdjęcie' : message.audioUrl ? '🎤 Głosówka' : ''));
 
     this.conversations.update((conversations) => {
       const current = conversations.find(
         (conversation) => conversation.id === message.conversationId,
       );
-      if (!current || Date.parse(current.updatedAt) > updatedAt) {
+      if (!current) {
         return conversations;
       }
 
-      const updated = { ...current, lastMessage, updatedAt: message.sentAt };
+      const crownHolder = message.crownHolderUsername
+        ? current.participants?.find(
+            (participant) => participant.username === message.crownHolderUsername,
+          )
+        : current.crownHolder;
+      const newerMessage = Date.parse(current.updatedAt) <= updatedAt;
+      const updated = {
+        ...current,
+        lastMessage: newerMessage ? lastMessage : current.lastMessage,
+        updatedAt: newerMessage ? message.sentAt : current.updatedAt,
+        crownTitle: message.crownTitle ?? current.crownTitle,
+        crownHolder,
+      };
       return this.sortConversationsByActivity([
         updated,
         ...conversations.filter((conversation) => conversation.id !== message.conversationId),
@@ -580,10 +665,31 @@ export class App {
     });
 
     this.selectedConversation.update((conversation) =>
-      conversation?.id === message.conversationId && Date.parse(conversation.updatedAt) <= updatedAt
-        ? { ...conversation, lastMessage, updatedAt: message.sentAt }
+      conversation?.id === message.conversationId
+        ? {
+            ...conversation,
+            lastMessage:
+              Date.parse(conversation.updatedAt) <= updatedAt ? lastMessage : conversation.lastMessage,
+            updatedAt:
+              Date.parse(conversation.updatedAt) <= updatedAt
+                ? message.sentAt
+                : conversation.updatedAt,
+            crownTitle: message.crownTitle ?? conversation.crownTitle,
+            crownHolder: message.crownHolderUsername
+              ? conversation.participants?.find(
+                  (participant) => participant.username === message.crownHolderUsername,
+                )
+              : conversation.crownHolder,
+          }
         : conversation,
     );
+  }
+
+  updateMessageScratch(message: ChatMessage, path: string): void {
+    if (!message.scratchCovered) {
+      return;
+    }
+    this.realtime.sendScratchProgress(message.conversationId, message.id, path);
   }
 
   private sortConversationsByActivity(conversations: Conversation[]): Conversation[] {
@@ -1407,7 +1513,8 @@ export class App {
           });
           this.realtime.messages.update((messages) =>
             messages.filter(
-              (message) => message.senderUsername.toLowerCase() !== user.username.toLowerCase(),
+              (message) =>
+                message.senderUsername?.toLowerCase() !== user.username.toLowerCase(),
             ),
           );
         }
@@ -1498,6 +1605,7 @@ export class App {
     this.groupCreationOpen.set(false);
     this.selectedGroupMemberIds.set(new Set());
     this.groupName.reset();
+    this.groupCrownTitle.reset();
   }
 
   createGroupConversation(): void {
@@ -1512,6 +1620,7 @@ export class App {
       .createGroup(
         this.groupName.value.trim(),
         selectedFriends.map((friend) => friend.id),
+        this.groupCrownTitle.value.trim(),
       )
       .subscribe({
         next: (conversation) => {
@@ -1540,19 +1649,25 @@ export class App {
   }
 
   messageSenderProfile(message: ChatMessage): Profile | null {
+    if (!message.senderUsername) {
+      return null;
+    }
     const conversation = this.selectedConversation();
     const participants =
       conversation?.participants ?? (conversation?.friend ? [conversation.friend] : []);
     return (
       participants.find(
         (participant) =>
-          participant.username.toLowerCase() === message.senderUsername.toLowerCase(),
+          participant.username.toLowerCase() === message.senderUsername?.toLowerCase(),
       ) ?? null
     );
   }
 
   messageSenderDisplayName(message: ChatMessage): string {
-    return this.messageSenderProfile(message)?.displayName ?? message.senderUsername;
+    return (
+      this.messageSenderProfile(message)?.displayName ??
+      (message.anonymous ? 'Anonim' : (message.senderUsername ?? 'Nieznany użytkownik'))
+    );
   }
 
   isFirstMessageInSenderRun(message: ChatMessage): boolean {
@@ -1560,7 +1675,8 @@ export class App {
     const index = messages.findIndex((candidate) => candidate.id === message.id);
     return (
       index <= 0 ||
-      messages[index - 1].senderUsername.toLowerCase() !== message.senderUsername.toLowerCase()
+      (messages[index - 1].senderUsername ?? '').toLowerCase() !==
+        (message.senderUsername ?? 'anonymous:' + message.id).toLowerCase()
     );
   }
 
@@ -1570,7 +1686,8 @@ export class App {
     return (
       index === -1 ||
       index === messages.length - 1 ||
-      messages[index + 1].senderUsername.toLowerCase() !== message.senderUsername.toLowerCase()
+      (messages[index + 1].senderUsername ?? '').toLowerCase() !==
+        (message.senderUsername ?? 'anonymous:' + message.id).toLowerCase()
     );
   }
 
@@ -1578,6 +1695,19 @@ export class App {
     return (
       conversation.participants?.map((participant) => participant.displayName).join(', ') ?? ''
     );
+  }
+
+  groupChangeLabel(type: GroupChangeProposal['type']): string {
+    switch (type) {
+      case 'NICKNAME':
+        return 'Nowy pseudonim';
+      case 'GROUP_NAME':
+        return 'Nowa nazwa grupy';
+      case 'GROUP_PHOTO':
+        return 'Nowe zdjęcie grupy';
+      case 'CROWN_TITLE':
+        return 'Nowy tytuł korony';
+    }
   }
 
   typingParticipantsLabel(): string {
@@ -1600,6 +1730,10 @@ export class App {
 
   selectConversation(conversation: Conversation): void {
     this.stopTyping();
+    this.resetMessageModes();
+    this.forcedScrollConversationId = conversation.id;
+    this.messageHistoryLoadedId.set(null);
+    this.groupSettingsOpen.set(false);
     this.mobileConversationListOpen.set(false);
     this.conversationSelectionVersion.update((version) => version + 1);
     this.selectedConversation.set(conversation);
@@ -1616,17 +1750,180 @@ export class App {
         if (this.selectedConversation()?.id === conversation.id) {
           this.realtime.messages.set(page.messages);
           this.hasOlderMessages.set(page.hasMore);
+          this.messageHistoryLoadedId.set(conversation.id);
           if (this.activePanel() === 'chat') {
             this.markMessagesDisplayed(conversation.id);
           }
+        }
+      },
+      error: (error: unknown) => {
+        if (this.selectedConversation()?.id === conversation.id) {
+          this.messageHistoryLoadedId.set(conversation.id);
+        }
+        this.fail(error);
+      },
+    });
+    if (conversation.group) {
+      this.loadGroupChangeProposals(conversation.id);
+    } else {
+      this.groupChangeProposals.set([]);
+    }
+  }
+
+  showConversationList(): void {
+    this.mobileConversationListOpen.set(true);
+  }
+
+  toggleGroupSettings(): void {
+    if (!this.selectedConversation()?.group) {
+      return;
+    }
+    this.groupSettingsOpen.update((open) => !open);
+    if (this.groupSettingsOpen()) {
+      const conversation = this.selectedConversation();
+      this.groupSettingsName.setValue(conversation?.name ?? '');
+      this.groupSettingsCrownTitle.setValue(conversation?.crownTitle ?? 'Korona grupy');
+    }
+  }
+
+  loadGroupChangeProposals(conversationId: number): void {
+    this.api.getGroupChangeProposals(conversationId).subscribe({
+      next: (proposals) => {
+        if (this.selectedConversation()?.id === conversationId) {
+          this.groupChangeProposals.set(proposals);
         }
       },
       error: (error: unknown) => this.fail(error),
     });
   }
 
-  showConversationList(): void {
-    this.mobileConversationListOpen.set(true);
+  proposeGroupChange(
+    type: GroupChangeProposal['type'],
+    value: string,
+    targetUserId?: number,
+  ): void {
+    const conversation = this.selectedConversation();
+    if (!conversation?.group || this.proposingGroupChange()) {
+      return;
+    }
+    this.proposingGroupChange.set(true);
+    this.api.proposeGroupChange(conversation.id, type, value.trim(), targetUserId).subscribe({
+      next: (proposal) => {
+        this.upsertGroupChangeProposal(proposal);
+        this.proposingGroupChange.set(false);
+      },
+      error: (error: unknown) => {
+        this.proposingGroupChange.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  proposeGroupPhoto(image: File, onUploaded?: () => void): void {
+    const conversation = this.selectedConversation();
+    if (!conversation?.group || this.proposingGroupChange()) {
+      return;
+    }
+    this.proposingGroupChange.set(true);
+    this.api.proposeGroupPhoto(conversation.id, image).subscribe({
+      next: (proposal) => {
+        this.upsertGroupChangeProposal(proposal);
+        this.proposingGroupChange.set(false);
+        onUploaded?.();
+      },
+      error: (error: unknown) => {
+        this.proposingGroupChange.set(false);
+        this.fail(error);
+      },
+    });
+  }
+
+  dismissErrorNotice(): void {
+    if (this.errorNoticeTimer) {
+      clearTimeout(this.errorNoticeTimer);
+      this.errorNoticeTimer = undefined;
+    }
+    this.errorMessage.set('');
+  }
+
+  dismissSuccessNotice(): void {
+    if (this.successNoticeTimer) {
+      clearTimeout(this.successNoticeTimer);
+      this.successNoticeTimer = undefined;
+    }
+    this.successMessage.set('');
+  }
+
+  voteGroupChange(proposal: GroupChangeProposal, approved: boolean): void {
+    const conversation = this.selectedConversation();
+    if (!conversation?.group || proposal.proposer.id === this.auth.currentUser()?.id) {
+      return;
+    }
+    this.api.voteGroupChange(conversation.id, proposal.id, approved).subscribe({
+      next: (updated) => this.upsertGroupChangeProposal(updated),
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  private upsertGroupChangeProposal(proposal: GroupChangeProposal): void {
+    this.groupChangeProposals.update((proposals) => {
+      const previous = proposals.find((existing) => existing.id === proposal.id);
+      const merged = {
+        ...proposal,
+        ownVote: proposal.ownVote ?? previous?.ownVote ?? null,
+      };
+      return [merged, ...proposals.filter((existing) => existing.id !== proposal.id)].filter(
+        (item) => item.status === 'PENDING',
+      );
+    });
+  }
+
+  private handleGroupSettingsEvent(event: GroupChangeEvent): void {
+    if (this.selectedConversation()?.id === event.conversationId) {
+      this.upsertGroupChangeProposal(event.proposal);
+    }
+    if (event.proposal.status === 'APPROVED') {
+      this.successMessage.set('Zmiana grupy została zatwierdzona.');
+      this.api.getConversations().subscribe({
+        next: (conversations) => {
+          const refreshedConversations = conversations.map((conversation) =>
+            event.proposal.type === 'GROUP_PHOTO' &&
+            conversation.id === event.conversationId &&
+            conversation.photoUrl
+              ? {
+                  ...conversation,
+                  photoUrl: `${conversation.photoUrl}?v=${Date.now()}`,
+                }
+              : conversation,
+          );
+          this.conversations.set(this.sortConversationsByActivity(refreshedConversations));
+          const refreshed = refreshedConversations.find(
+            (conversation) => conversation.id === event.conversationId,
+          );
+          if (this.selectedConversation()?.id === event.conversationId && refreshed) {
+            this.selectedConversation.set(refreshed);
+          }
+        },
+        error: (error: unknown) => this.fail(error),
+      });
+    }
+    this.realtime.groupSettingsEvent.set(null);
+  }
+
+  toggleMessageMode(mode: 'scratch' | 'anonymous'): void {
+    if (mode === 'anonymous' && !this.selectedConversation()?.group) {
+      return;
+    }
+    if (mode === 'scratch') {
+      this.scratchMessageMode.update((enabled) => !enabled);
+    } else {
+      this.anonymousMessageMode.update((enabled) => !enabled);
+    }
+  }
+
+  resetMessageModes(): void {
+    this.scratchMessageMode.set(false);
+    this.anonymousMessageMode.set(false);
   }
 
   sendMessage(): void {
@@ -1642,10 +1939,14 @@ export class App {
       return;
     }
     try {
-      this.realtime.send(conversation.id, content);
+      this.realtime.send(conversation.id, content, {
+        scratchCovered: this.scratchMessageMode(),
+        anonymous: this.anonymousMessageMode(),
+      });
       this.playSentMessageSound();
       this.stopTyping();
       this.messageForm.reset();
+      this.resetMessageModes();
     } catch (error: unknown) {
       this.fail(error);
     }
@@ -1670,7 +1971,14 @@ export class App {
     const content = this.messageForm.controls.content.value.trim();
     this.sendingImage.set(true);
     from(this.imageCompression.compress(image))
-      .pipe(switchMap((compressed) => this.api.sendChatImage(conversation.id, compressed, content)))
+      .pipe(
+        switchMap((compressed) =>
+          this.api.sendChatImage(conversation.id, compressed, content, {
+            scratchCovered: this.scratchMessageMode(),
+            anonymous: this.anonymousMessageMode(),
+          }),
+        ),
+      )
       .subscribe({
         next: (message) => {
           this.updateConversationPreview(message);
@@ -1679,6 +1987,7 @@ export class App {
           );
           this.playSentMessageSound();
           this.messageForm.reset();
+          this.resetMessageModes();
           this.stopTyping();
           this.sendingImage.set(false);
         },
@@ -1880,6 +2189,7 @@ export class App {
         this.realtime.messages.update((messages) =>
           messages.map((existing) => (existing.id === message.id ? message : existing)),
         );
+        this.updateConversationPreview(message);
         this.pendingReactionMessageIds.update((ids) => {
           const next = new Set(ids);
           next.delete(messageId);
@@ -2062,7 +2372,10 @@ export class App {
     if (notification.type === 'FRIEND_REQUEST') {
       this.activePanel.set('people');
       this.refreshSocialLists();
-    } else if (notification.type === 'NEW_MESSAGE' && notification.conversationId !== null) {
+    } else if (
+      (notification.type === 'NEW_MESSAGE' || notification.type === 'CROWN_TRANSFERRED') &&
+      notification.conversationId !== null
+    ) {
       const conversation = this.conversations().find(
         (item) => item.id === notification.conversationId,
       );
@@ -2503,7 +2816,8 @@ export class App {
       (notification.type === 'FRIEND_REQUEST' ||
         notification.type === 'NEW_MESSAGE' ||
         notification.type === 'NEW_POST' ||
-        notification.type === 'NEW_COMMENT')
+        notification.type === 'NEW_COMMENT' ||
+        notification.type === 'CROWN_TRANSFERRED')
     ) {
       this.playNotificationSound();
     }
@@ -2615,25 +2929,31 @@ export class App {
     this.errorMessage.set(error instanceof Error ? error.message : 'Wystąpił nieoczekiwany błąd.');
   }
 
-  private scheduleMessageScrollToBottom(messageList: HTMLDivElement): void {
+  private scheduleMessageScrollToBottom(
+    messageList: HTMLDivElement,
+    force = false,
+    releaseForce = false,
+  ): void {
     const conversationId = this.selectedConversation()?.id;
+    let remainingFrames = force ? 3 : 2;
     const scrollToBottom = () => {
+      const forceActive = force && this.forcedScrollConversationId === conversationId;
       if (
         this.chatScreen()?.messageListElement() !== messageList ||
         this.selectedConversation()?.id !== conversationId ||
-        !this.shouldStickToMessageBottom
+        (!forceActive && !this.shouldStickToMessageBottom)
       ) {
         return;
       }
+      this.shouldStickToMessageBottom = true;
       messageList.scrollTop = messageList.scrollHeight;
+      remainingFrames--;
+      if (remainingFrames > 0 && typeof requestAnimationFrame !== 'undefined') {
+        requestAnimationFrame(scrollToBottom);
+      } else if (releaseForce && this.forcedScrollConversationId === conversationId) {
+        this.forcedScrollConversationId = null;
+      }
     };
     scrollToBottom();
-    if (typeof requestAnimationFrame === 'undefined') {
-      return;
-    }
-    requestAnimationFrame(() => {
-      scrollToBottom();
-      requestAnimationFrame(scrollToBottom);
-    });
   }
 }
