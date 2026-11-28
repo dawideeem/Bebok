@@ -1,0 +1,153 @@
+@if (emojiPickerOpen()) {
+  <div id="message-emoji-picker" class="emoji-picker" role="group" aria-label="Wybierz emoji">
+    @for (emoji of messageEmojis; track emoji.value) {
+      <button
+        class="emoji-option"
+        type="button"
+        [attr.aria-label]="'Wstaw: ' + emoji.label"
+        [title]="emoji.label"
+        (click)="insertEmoji(emoji.value)"
+      >
+        {{ emoji.value }}
+      </button>
+    }
+  </div>
+}
+<form
+  [formGroup]="form()"
+  (ngSubmit)="submitRequested.emit()"
+  class="composer"
+  [class.composer-focused]="focused()"
+  [class.composer-actions-expanded]="actionsExpanded()"
+  [attr.aria-busy]="sendingImage() || recordingVoice() || sendingVoice()"
+>
+  <button
+    class="emoji-toggle desktop-emoji-toggle"
+    mat-button
+    type="button"
+    aria-label="Wybierz emoji"
+    aria-controls="message-emoji-picker"
+    [attr.aria-expanded]="emojiPickerOpen()"
+    [disabled]="recordingVoice() || sendingVoice()"
+    (click)="toggleEmojiPicker()"
+  >
+    😊
+  </button>
+  <button
+    class="composer-actions-toggle"
+    mat-button
+    type="button"
+    [attr.aria-label]="actionsExpanded() ? 'Ukryj przyciski czatu' : 'Pokaż przyciski czatu'"
+    aria-controls="message-composer-actions"
+    [attr.aria-expanded]="actionsExpanded()"
+    (pointerdown)="$event.preventDefault()"
+    (click)="actionsExpanded.update((expanded) => !expanded)"
+  >
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path [attr.d]="actionsExpanded() ? 'M15 18l-6-6 6-6' : 'M9 18l6-6-6-6'" />
+    </svg>
+  </button>
+  <div class="composer-actions" id="message-composer-actions">
+    <input
+      #chatImageInput
+      class="visually-hidden"
+      type="file"
+      accept="image/png,image/jpeg"
+      aria-label="Wybierz zdjęcie do wysłania"
+      (change)="imageSelected.emit($event)"
+    />
+    <button
+      class="emoji-toggle chat-image-toggle"
+      mat-button
+      type="button"
+      aria-label="Wyślij zdjęcie"
+      title="Wyślij zdjęcie (JPG/PNG, maks. 20 MB przed kompresją)"
+      [disabled]="sendingImage() || recordingVoice() || sendingVoice()"
+      (click)="chatImageInput.click()"
+    >
+      📷
+    </button>
+    @if (recordingVoice()) {
+      <span class="voice-recording-time" role="status" aria-live="polite">
+        {{ recordingDuration() }}
+      </span>
+      <button
+        class="emoji-toggle chat-voice-cancel"
+        mat-button
+        type="button"
+        aria-label="Anuluj nagrywanie głosówki"
+        title="Anuluj nagrywanie"
+        (click)="voiceCancelled.emit()"
+      >
+        ×
+      </button>
+      <button
+        class="emoji-toggle chat-voice-toggle recording"
+        mat-button
+        type="button"
+        aria-label="Zakończ nagrywanie i wyślij głosówkę"
+        title="Zakończ nagrywanie i wyślij"
+        (click)="voiceStopped.emit()"
+      >
+        ■
+      </button>
+    } @else {
+      <button
+        class="emoji-toggle chat-voice-toggle"
+        mat-button
+        type="button"
+        [attr.aria-label]="sendingVoice() ? 'Wysyłanie głosówki' : 'Nagraj głosówkę'"
+        [title]="sendingVoice() ? 'Wysyłanie głosówki' : 'Nagraj głosówkę (maks. 2 min)'"
+        [disabled]="sendingImage() || sendingVoice()"
+        (click)="voiceStarted.emit()"
+      >
+        {{ sendingVoice() ? '…' : '🎙️' }}
+      </button>
+    }
+  </div>
+  <mat-form-field appearance="outline">
+    <textarea
+      #messageInput
+      matInput
+      cdkTextareaAutosize
+      cdkAutosizeMinRows="1"
+      cdkAutosizeMaxRows="3"
+      rows="1"
+      formControlName="content"
+      aria-label="Napisz wiadomość"
+      placeholder="Wiadomość"
+      maxlength="2000"
+      autocomplete="off"
+      [disabled]="recordingVoice() || sendingVoice()"
+      (input)="contentInput.emit()"
+      (focus)="onFocus()"
+      (blur)="onBlur($event)"
+    ></textarea>
+    <button
+      class="emoji-toggle mobile-emoji-toggle"
+      mat-button
+      matSuffix
+      type="button"
+      aria-label="Wybierz emoji"
+      aria-controls="message-emoji-picker"
+      [attr.aria-expanded]="emojiPickerOpen()"
+      [disabled]="recordingVoice() || sendingVoice()"
+      (click)="toggleEmojiPicker()"
+    >
+      😊
+    </button>
+  </mat-form-field>
+  <button
+    class="chat-send-button"
+    mat-flat-button
+    color="primary"
+    type="submit"
+    aria-label="Wyślij wiadomość"
+    [disabled]="form().invalid || !connected() || recordingVoice() || sendingVoice()"
+  >
+    <span class="chat-send-label">Wyślij</span>
+    <svg class="chat-send-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 12h13M12 5l7 7-7 7" />
+    </svg>
+  </button>
+</form>

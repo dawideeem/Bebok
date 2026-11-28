@@ -1,0 +1,91 @@
+<mat-toolbar class="topbar" (keydown.escape)="menuClosed.emit()">
+  <a
+    class="wordmark"
+    href="/"
+    aria-label="Bebook — strona główna"
+    (click)="homeClicked.emit($event)"
+  >
+    <span class="brand-mark small" aria-hidden="true">B</span>
+    <span>Bebook</span>
+  </a>
+  <span class="toolbar-spacer"></span>
+  <app-notification-center
+    [notifications]="notifications()"
+    [unreadNotifications]="unreadNotifications()"
+    [notificationsOpen]="notificationsOpen()"
+    [clearingNotifications]="clearingNotifications()"
+    [notificationSoundEnabled]="notificationSoundEnabled()"
+    (toggled)="notificationsToggled.emit()"
+    (cleared)="notificationsCleared.emit()"
+    (soundChanged)="notificationSoundChanged.emit($event)"
+    (soundTested)="soundTested.emit()"
+    (pushToggled)="pushToggled.emit()"
+    (notificationOpened)="notificationOpened.emit($event)"
+  />
+  <button
+    mat-icon-button
+    type="button"
+    class="mobile-menu-toggle"
+    [attr.aria-expanded]="mobileMenuOpen()"
+    [attr.aria-controls]="'mobile-menu'"
+    [attr.aria-label]="mobileMenuOpen() ? 'Zamknij menu' : 'Otwórz menu'"
+    (click)="mobileMenuToggled.emit()"
+  >
+    <span class="menu-icon" [class.open]="mobileMenuOpen()" aria-hidden="true">
+      <span></span>
+      <span></span>
+      <span></span>
+    </span>
+  </button>
+  <div id="mobile-menu" class="mobile-menu" [class.open]="mobileMenuOpen()">
+    <nav class="main-nav" aria-label="Główna nawigacja">
+      <button
+        mat-button
+        [class.active]="activePanel() === 'home'"
+        (click)="panelSelected.emit('home')"
+      >
+        Aktualności
+      </button>
+      <button
+        mat-button
+        [class.active]="activePanel() === 'chat'"
+        (click)="panelSelected.emit('chat')"
+      >
+        Wiadomości
+      </button>
+      <button
+        mat-button
+        [class.active]="activePanel() === 'people'"
+        (click)="panelSelected.emit('people')"
+      >
+        Znajomi
+      </button>
+      <button
+        mat-button
+        [class.active]="activePanel() === 'settings'"
+        (click)="panelSelected.emit('settings')"
+      >
+        Ustawienia
+      </button>
+      @if (currentUser()?.admin) {
+        <button
+          mat-button
+          [class.active]="activePanel() === 'admin'"
+          (click)="panelSelected.emit('admin')"
+        >
+          Administracja
+        </button>
+      }
+    </nav>
+    <button
+      mat-button
+      class="user-chip"
+      [attr.aria-label]="'Otwórz profil: ' + currentUser()?.displayName"
+      [class.active]="ownProfileActive()"
+      (click)="panelSelected.emit('profile')"
+    >
+      {{ currentUser()?.displayName }}
+    </button>
+    <button mat-button type="button" (click)="logoutRequested.emit()">Wyloguj</button>
+  </div>
+</mat-toolbar>

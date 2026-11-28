@@ -1,0 +1,101 @@
+<div class="notification-anchor">
+  <button
+    mat-button
+    type="button"
+    class="notification-toggle"
+    aria-controls="notification-panel"
+    [attr.aria-expanded]="notificationsOpen()"
+    [attr.aria-label]="'Powiadomienia, nieprzeczytane: ' + unreadNotifications()"
+    (click)="toggled.emit()"
+  >
+    <span class="notification-bell" aria-hidden="true">
+      <svg viewBox="0 0 24 24">
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path>
+      </svg>
+    </span>
+    @if (unreadNotifications()) {
+      <span class="notification-count">{{ unreadNotifications() }}</span>
+    }
+  </button>
+  @if (notificationsOpen()) {
+    <section id="notification-panel" class="notification-panel" aria-label="Powiadomienia">
+      <div class="notification-header">
+        <div class="notification-header-top">
+          <h2>Powiadomienia</h2>
+          @if (notifications().length) {
+            <button
+              mat-button
+              type="button"
+              class="clear-notifications"
+              [disabled]="clearingNotifications()"
+              (click)="cleared.emit()"
+            >
+              Wyczyść
+            </button>
+          }
+        </div>
+        <div class="notification-sound-controls">
+          <label>
+            <input
+              type="checkbox"
+              [checked]="notificationSoundEnabled()"
+              (change)="soundChanged.emit($event)"
+            />
+            Dźwięki
+          </label>
+          <button mat-button type="button" (click)="soundTested.emit()">Testuj</button>
+          @if (pushNotifications.configured() && pushNotifications.serviceWorkerAvailable()) {
+            <button
+              mat-button
+              type="button"
+              class="push-notification-toggle"
+              [class.push-enable]="!pushNotifications.enabled()"
+              [disabled]="pushNotifications.busy() || pushNotifications.permission() === 'denied'"
+              (click)="pushToggled.emit()"
+            >
+              {{
+                pushNotifications.busy()
+                  ? pushNotifications.enabled()
+                    ? 'Wyłączanie…'
+                    : 'Włączanie…'
+                  : pushNotifications.enabled()
+                    ? 'Wyłącz push'
+                    : 'Włącz push'
+              }}
+            </button>
+          }
+        </div>
+        <div class="push-notification-controls">
+          <p aria-live="polite">{{ pushNotifications.status() }}</p>
+          @if (pushNotifications.configured() && pushNotifications.serviceWorkerAvailable()) {
+            <p class="push-notification-hint">
+              Powiadomienia pojawią się po nowej wiadomości oraz aktywności obserwowanych osób; tę
+              opcję włącz osobno na każdym urządzeniu.
+            </p>
+          }
+        </div>
+      </div>
+      @for (notification of notifications(); track notification.id; let index = $index) {
+        <button
+          type="button"
+          class="notification-item"
+          animate.enter="list-item-enter"
+          [style.animation-delay.ms]="staggerDelay(index)"
+          [class.unread]="!notification.read"
+          (click)="notificationOpened.emit(notification)"
+        >
+          <span class="notification-copy">
+            <strong class="notification-title">{{ notificationTitle(notification) }}</strong>
+            <span class="notification-summary">{{ notificationSummary(notification) }}</span>
+            <time>{{ notification.createdAt | date: 'short' }}</time>
+          </span>
+          @if (!notification.read) {
+            <span class="unread-dot" aria-label="Nieprzeczytane"></span>
+          }
+        </button>
+      } @empty {
+        <p class="notification-empty">Na razie nie masz powiadomień.</p>
+      }
+    </section>
+  }
+</div>

@@ -1,0 +1,88 @@
+<aside class="conversation-panel" [class.group-creation-active]="app().groupCreationOpen()">
+  <div class="conversation-heading">
+    <p class="eyebrow">Twoje rozmowy</p>
+    <h1>Wiadomości</h1>
+    <button
+      class="new-group-button"
+      mat-stroked-button
+      type="button"
+      (click)="app().toggleGroupCreation()"
+    >
+      {{ app().groupCreationOpen() ? 'Anuluj' : 'Nowa grupa' }}
+    </button>
+  </div>
+  @if (app().groupCreationOpen()) {
+    <form class="group-creation-form" (submit)="app().onGroupFormSubmit($event)">
+      @if (app().friends().length < 2) {
+        <p class="group-minimum-message">
+          Do utworzenia grupy potrzebujesz co najmniej dwóch zaakceptowanych znajomych.
+        </p>
+      }
+      <mat-form-field appearance="outline">
+        <mat-label>Nazwa grupy (opcjonalnie)</mat-label>
+        <input matInput [formControl]="app().groupName" maxlength="60" />
+      </mat-form-field>
+      <fieldset>
+        <legend>Wybierz co najmniej dwie osoby</legend>
+        @for (friend of app().friends(); track friend.id) {
+          <label>
+            <input
+              type="checkbox"
+              [checked]="app().selectedGroupMemberIds().has(friend.id)"
+              (change)="app().toggleGroupMember(friend.id)"
+            />
+            {{ friend.displayName }}
+          </label>
+        }
+      </fieldset>
+      <button
+        mat-flat-button
+        color="primary"
+        type="submit"
+        [disabled]="app().selectedGroupMemberIds().size < 2"
+      >
+        Utwórz grupę
+      </button>
+    </form>
+  }
+  <div class="conversation-list">
+    @for (conversation of app().conversations(); track conversation.id; let index = $index) {
+      <button
+        class="conversation-item"
+        type="button"
+        animate.enter="list-item-enter"
+        [style.animation-delay.ms]="app().staggerDelay(index)"
+        [class.selected]="app().selectedConversation()?.id === conversation.id"
+        (click)="app().selectConversation(conversation)"
+      >
+        @if (conversation.group) {
+          <app-profile-avatar
+            [displayName]="app().conversationTitle(conversation)"
+            [photoUrl]="null"
+          />
+        } @else if (conversation.friend; as friend) {
+          <app-profile-avatar [displayName]="friend.displayName" [photoUrl]="friend.photoUrl" />
+        }
+        <span class="conversation-copy">
+          <strong>{{ app().conversationTitle(conversation) }}</strong>
+          <span>
+            {{
+              conversation.lastMessage ||
+                (conversation.group
+                  ? (conversation.participants?.length ?? 0) + ' osób w grupie'
+                  : 'Rozpocznij rozmowę')
+            }}
+          </span>
+        </span>
+      </button>
+    } @empty {
+      <div class="empty-state">
+        <span class="empty-illustration" aria-hidden="true">♡</span>
+        <p>Tu pojawią się Twoje rozmowy.</p>
+        <button mat-button color="primary" type="button" (click)="app().activePanel.set('people')">
+          Znajdź znajomych
+        </button>
+      </div>
+    }
+  </div>
+</aside>

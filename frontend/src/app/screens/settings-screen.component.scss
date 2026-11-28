@@ -1,0 +1,190 @@
+:host {
+  display: contents;
+}
+
+.settings-page {
+  width: min(100%, 56rem);
+  margin-inline: auto;
+}
+
+.settings-page > .content-card + .content-card,
+.settings-page > .account-settings-panel {
+  margin-top: 1rem;
+}
+
+.settings-page > .account-settings-panel {
+  border: 1px solid var(--bebok-border);
+  border-radius: 1rem;
+  background: var(--bebok-surface);
+  color: var(--bebok-ink);
+  box-shadow: none;
+}
+
+.settings-page > .account-settings-panel + .account-settings-panel {
+  margin-top: 0.75rem;
+}
+
+.settings-page .account-settings-panel .mat-expansion-panel-header-title {
+  color: var(--bebok-ink);
+  font-weight: 600;
+}
+
+.settings-page .account-settings-panel .mat-expansion-panel-header-description {
+  color: var(--bebok-muted);
+}
+
+.settings-page .account-settings-panel .mat-expansion-panel-body > p {
+  margin: 0 0 1rem;
+}
+
+.account-settings-card > p {
+  margin-bottom: 1rem;
+}
+
+.account-settings-form,
+.password-settings-form {
+  display: grid;
+  align-items: start;
+  gap: 0.65rem;
+}
+
+.account-settings-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.password-settings-form {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.account-settings-form mat-form-field,
+.password-settings-form mat-form-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.account-settings-full-width,
+.password-settings-form button {
+  grid-column: 1 / -1;
+}
+
+.account-settings-form button,
+.password-settings-form button {
+  justify-self: start;
+  min-height: 3rem;
+}
+
+.theme-settings-card > p {
+  margin-bottom: 1rem;
+}
+
+.theme-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.theme-option {
+  display: grid;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+  justify-items: start;
+  justify-content: stretch;
+  gap: 0.65rem;
+  padding: 0.8rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.85rem;
+  background: var(--bebok-surface);
+  color: var(--bebok-ink);
+  cursor: pointer;
+  text-align: left;
+  white-space: normal;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.theme-option:hover {
+  border-color: var(--bebok-purple);
+}
+
+.theme-option:focus-visible {
+  outline: 3px solid var(--bebok-purple);
+  outline-offset: 2px;
+}
+
+.theme-option.selected {
+  border-color: var(--bebok-purple);
+  background: var(--bebok-surface-soft);
+}
+
+.theme-preview {
+  display: grid;
+  width: 100%;
+  min-height: 7rem;
+  align-content: space-between;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  overflow: hidden;
+  border-radius: 0.55rem;
+}
+
+.theme-preview-light {
+  background: #f7f7fa;
+  color: #191820;
+}
+
+.theme-preview-dark {
+  background: #17171f;
+  color: #f5f4fa;
+}
+
+.theme-preview-top {
+  height: 0.65rem;
+  border-radius: 999px;
+  background: #8c32e8;
+}
+
+.theme-preview-lines {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.theme-preview-lines::before,
+.theme-preview-lines::after {
+  height: 0.32rem;
+  border-radius: 999px;
+  background: currentColor;
+  content: '';
+  opacity: 0.58;
+}
+
+.theme-preview-lines::after {
+  width: 67%;
+  opacity: 0.35;
+}
+
+.theme-preview-accent {
+  width: 2rem;
+  height: 1rem;
+  border-radius: 0.35rem;
+  background: #caff39;
+}
+
+@media (max-width: 760px) {
+  .theme-options {
+    grid-template-columns: 1fr;
+  }
+  .account-settings-form,
+  .password-settings-form {
+    grid-template-columns: 1fr;
+  }
+  .settings-page .account-settings-panel .mat-expansion-panel-header-description {
+    display: none;
+  }
+  .account-settings-full-width,
+  .password-settings-form button {
+    grid-column: auto;
+  }
+}

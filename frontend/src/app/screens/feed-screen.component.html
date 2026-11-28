@@ -1,0 +1,150 @@
+<section class="feed-page" animate.enter="tab-enter">
+  <header class="section-heading">
+    <p class="eyebrow">Bebook</p>
+    <h1>Aktualności</h1>
+    <p class="muted">Zobacz, co nowego u Ciebie i Twoich znajomych.</p>
+  </header>
+
+  <div class="feed-search">
+    <mat-form-field appearance="outline">
+      <mat-label>Szukaj postów</mat-label>
+      <input
+        matInput
+        type="search"
+        maxlength="100"
+        autocomplete="off"
+        [value]="app().feedSearchInput()"
+        (input)="app().onFeedSearchInput($event)"
+      />
+      <mat-hint>Szukaj po treści wpisu lub nazwie autora</mat-hint>
+    </mat-form-field>
+  </div>
+
+  <mat-card class="content-card post-composer-card">
+    <h2>{{ app().editingPost() ? 'Edytuj wpis' : 'Co u Ciebie?' }}</h2>
+    <form [formGroup]="app().postForm" (ngSubmit)="app().submitPost()" class="post-composer">
+      <mat-form-field appearance="outline">
+        <mat-label>Napisz coś...</mat-label>
+        <textarea matInput formControlName="content" maxlength="2000" rows="4"></textarea>
+        <mat-hint align="end">{{ app().postContent.value.length }}/2000</mat-hint>
+      </mat-form-field>
+      @if (app().selectedPostImage(); as image) {
+        <div class="selected-post-image">
+          <span>{{ image.name }}</span>
+          <button mat-button type="button" (click)="app().clearSelectedPostImage()">
+            Usuń wybrane zdjęcie
+          </button>
+        </div>
+      } @else if (app().editingPost()?.imageUrl && !app().removeExistingPostImage()) {
+        <label class="remove-post-image">
+          <input type="checkbox" (change)="app().toggleRemoveExistingPostImage($event)" />
+          Usuń obecne zdjęcie
+        </label>
+      }
+      <input
+        id="post-image"
+        class="visually-hidden"
+        type="file"
+        accept="image/png,image/jpeg"
+        (change)="app().selectPostImage($event)"
+      />
+      <div class="post-composer-actions">
+        <label
+          class="photo-upload"
+          for="post-image"
+          title="JPG/PNG do 20 MB; zdjęcie zostanie skompresowane przed wysłaniem"
+        >
+          Dodaj zdjęcie
+        </label>
+        @if (app().editingPost()) {
+          <button mat-button type="button" (click)="app().cancelPostEdit()">Anuluj</button>
+        }
+        <button
+          mat-flat-button
+          color="primary"
+          type="submit"
+          [disabled]="app().savingPost() || app().postContent.invalid"
+        >
+          {{
+            app().savingPost()
+              ? 'Zapisywanie…'
+              : app().editingPost()
+                ? 'Zapisz zmiany'
+                : 'Opublikuj'
+          }}
+        </button>
+      </div>
+    </form>
+  </mat-card>
+
+  <section class="post-list" aria-label="Wpisy znajomych">
+    @for (post of app().feedPosts(); track post.id; let index = $index) {
+      <article
+        class="post-card"
+        animate.enter="list-item-enter"
+        [style.animation-delay.ms]="app().staggerDelay(index)"
+      >
+        <header class="post-header">
+          <button type="button" class="post-author" (click)="app().openUserProfile(post.author)">
+            <app-profile-avatar
+              [displayName]="post.author.displayName"
+              [photoUrl]="post.author.photoUrl"
+            />
+            <span>
+              <strong>{{ post.author.displayName }}</strong>
+              <span class="muted">@{{ post.author.username }}</span>
+            </span>
+          </button>
+          <div class="post-meta">
+            <time [attr.datetime]="post.createdAt">{{ post.createdAt | date: 'medium' }}</time>
+            @if (post.updatedAt !== post.createdAt) {
+              <span class="muted">Edytowano</span>
+            }
+            @if (post.author.id === app().auth.currentUser()?.id) {
+              <div class="post-actions">
+                <button mat-button type="button" (click)="app().startEditPost(post)">Edytuj</button>
+                <button mat-button type="button" (click)="app().deletePost(post)">Usuń</button>
+              </div>
+            }
+          </div>
+        </header>
+        @if (post.content) {
+          <p class="post-content">{{ post.content }}</p>
+        }
+        @if (post.imageUrl) {
+          <img
+            class="post-image"
+            [src]="post.imageUrl"
+            [alt]="'Zdjęcie dodane przez ' + post.author.displayName"
+          />
+        }
+        <ng-container
+          [ngTemplateOutlet]="postInteractions()"
+          [ngTemplateOutletContext]="{ $implicit: post }"
+        ></ng-container>
+      </article>
+    } @empty {
+      @if (app().loadingFeedPosts()) {
+        <p class="feed-load-status" role="status">Wczytywanie wpisów…</p>
+      } @else {
+        <mat-card class="content-card post-empty">
+          <h2>{{ app().feedSearchQuery() ? 'Brak wyników' : 'Tu na razie spokojnie' }}</h2>
+          @if (app().feedSearchQuery()) {
+            <p class="muted">Nie znaleźliśmy wpisów pasujących do tej frazy.</p>
+          } @else {
+            <p class="muted">
+              Opublikuj pierwszy wpis albo dodaj znajomych, by zobaczyć ich aktualności.
+            </p>
+          }
+        </mat-card>
+      }
+    }
+  </section>
+  @if (app().feedPosts().length && app().loadingFeedPosts()) {
+    <p class="feed-load-status" role="status">Wczytywanie kolejnych wpisów…</p>
+  } @else if (app().feedPosts().length && app().hasMoreFeedPosts()) {
+    <button mat-button type="button" class="feed-load-more" (click)="app().loadMoreFeedPosts()">
+      Załaduj kolejne wpisy
+    </button>
+  }
+</section>

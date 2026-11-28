@@ -1,0 +1,80 @@
+<main class="auth-screen">
+  <mat-card class="auth-card">
+    <div class="brand-mark" aria-hidden="true">B</div>
+    <p class="eyebrow">Miejsce dla Twoich ludzi</p>
+    <h1>Witaj w Bebooku</h1>
+    <p class="muted">Poznaj znajomych i rozmawiaj na żywo.</p>
+
+    <div class="auth-switch" role="group" aria-label="Wybierz formularz">
+      <button mat-button [class.active]="!registerMode()" (click)="registerModeChanged.emit(false)">
+        Logowanie
+      </button>
+      <button mat-button [class.active]="registerMode()" (click)="registerModeChanged.emit(true)">
+        Rejestracja
+      </button>
+    </div>
+
+    <form [formGroup]="form()" (ngSubmit)="submitted.emit()" class="form-stack">
+      @if (registerMode()) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Jak mamy Cię nazywać?</mat-label>
+          <input matInput formControlName="displayName" autocomplete="name" />
+          @if (form().controls.displayName.hasError('required')) {
+            <mat-error>Wpisz nazwę wyświetlaną.</mat-error>
+          } @else if (form().controls.displayName.hasError('maxlength')) {
+            <mat-error>Nazwa wyświetlana może mieć maksymalnie 60 znaków.</mat-error>
+          }
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Nazwa użytkownika</mat-label>
+          <input matInput formControlName="username" autocomplete="username" />
+          <mat-hint>3–30 znaków: litery, cyfry lub _</mat-hint>
+          @if (form().controls.username.hasError('required')) {
+            <mat-error>Podaj nazwę użytkownika.</mat-error>
+          } @else if (form().controls.username.hasError('pattern')) {
+            <mat-error>Użyj od 3 do 30 znaków: liter bez polskich znaków, cyfr lub _.</mat-error>
+          }
+        </mat-form-field>
+        <mat-form-field appearance="outline">
+          <mat-label>Adres e-mail</mat-label>
+          <input matInput type="email" formControlName="email" autocomplete="email" />
+          @if (form().controls.email.hasError('required')) {
+            <mat-error>Podaj adres e-mail.</mat-error>
+          } @else if (form().controls.email.hasError('email')) {
+            <mat-error>Wpisz poprawny adres e-mail, np. osoba@example.com.</mat-error>
+          }
+        </mat-form-field>
+      } @else {
+        <mat-form-field appearance="outline">
+          <mat-label>Nazwa użytkownika</mat-label>
+          <input matInput formControlName="username" autocomplete="username" />
+        </mat-form-field>
+      }
+      <mat-form-field appearance="outline">
+        <mat-label>Hasło</mat-label>
+        <input
+          matInput
+          type="password"
+          formControlName="password"
+          [autocomplete]="registerMode() ? 'new-password' : 'current-password'"
+        />
+        @if (registerMode()) {
+          <mat-hint>Co najmniej 8 znaków</mat-hint>
+        }
+        @if (form().controls.password.hasError('required')) {
+          <mat-error>Podaj hasło.</mat-error>
+        } @else if (form().controls.password.hasError('minlength')) {
+          <mat-error>Hasło musi mieć co najmniej 8 znaków.</mat-error>
+        } @else if (form().controls.password.hasError('maxlength')) {
+          <mat-error>Hasło może mieć maksymalnie 72 znaki.</mat-error>
+        }
+      </mat-form-field>
+      @if (errorMessage()) {
+        <p class="error-message" role="alert">{{ errorMessage() }}</p>
+      }
+      <button mat-flat-button color="primary" type="submit" [disabled]="form().invalid || busy()">
+        {{ busy() ? 'Chwileczkę…' : registerMode() ? 'Utwórz konto' : 'Zaloguj się' }}
+      </button>
+    </form>
+  </mat-card>
+</main>

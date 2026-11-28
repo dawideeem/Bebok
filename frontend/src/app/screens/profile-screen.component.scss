@@ -1,0 +1,240 @@
+:host {
+  display: contents;
+}
+
+.profile-photo,
+.profile-placeholder {
+  width: 9rem;
+  height: 9rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.profile-placeholder {
+  display: grid;
+  place-items: center;
+  background: var(--bebok-avatar-surface);
+  color: var(--bebok-avatar-ink);
+  font:
+    3rem Georgia,
+    serif;
+}
+
+.profile-follow-button {
+  margin-left: 0.5rem;
+}
+
+.profile-card {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 1fr);
+  gap: 2rem;
+  min-width: 0;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border: 1px solid var(--bebok-border);
+  border-radius: 1.2rem;
+}
+
+.profile-overview-card {
+  padding: clamp(1rem, 3vw, 1.6rem);
+  border: 1px solid var(--bebok-border);
+  border-radius: 1.2rem;
+}
+
+.profile-overview-header,
+.profile-overview-identity {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.profile-overview-header {
+  justify-content: space-between;
+}
+
+.profile-overview-identity {
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .profile-photo,
+  .profile-placeholder {
+    grid-row: span 2;
+    width: 5.5rem;
+    height: 5.5rem;
+  }
+
+  .profile-placeholder {
+    font-size: 2rem;
+  }
+}
+
+.profile-overview-card .profile-photo,
+.profile-overview-card .profile-placeholder {
+  width: 6rem;
+  height: 6rem;
+  flex: 0 0 6rem;
+}
+
+.profile-overview-card .profile-placeholder {
+  font-size: 2rem;
+}
+
+.profile-overview-copy {
+  min-width: 0;
+}
+
+.profile-overview-copy .eyebrow,
+.profile-overview-copy h1,
+.profile-overview-copy .muted {
+  margin: 0;
+}
+
+.profile-overview-copy h1 {
+  overflow-wrap: anywhere;
+  color: var(--bebok-ink);
+  font-size: 1.6rem;
+}
+
+.profile-overview-copy .muted {
+  margin-top: 0.25rem;
+}
+
+.profile-overview-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.profile-overview-actions .photo-upload {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.45rem;
+  white-space: nowrap;
+}
+
+.profile-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1.2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--bebok-border);
+}
+
+.profile-summary-item {
+  min-width: 0;
+}
+
+.profile-summary-item h2,
+.profile-editor h2 {
+  margin: 0 0 0.35rem;
+  color: var(--bebok-ink);
+  font-size: 1rem;
+}
+
+.profile-summary-item p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.profile-summary-item .profile-custom-status {
+  margin-top: 0.25rem;
+}
+
+.profile-editor {
+  margin-top: 1.2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--bebok-border);
+}
+
+.profile-editor > p {
+  margin: 0 0 0.5rem;
+}
+
+.profile-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.status-form mat-form-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.status-form .profile-editor-actions {
+  grid-column: 1 / -1;
+}
+
+.profile-photo-wrap {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 1rem;
+}
+
+.public-profile-details {
+  min-width: 0;
+  align-self: center;
+}
+
+.public-profile-details h2 {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1rem;
+}
+
+.public-profile-details > p:last-child {
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.public-profile-presence {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--bebok-muted);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 760px) {
+  .profile-card {
+    grid-template-columns: 1fr;
+  }
+  .profile-overview-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .profile-overview-actions {
+    justify-content: flex-start;
+  }
+  .profile-summary-grid {
+    grid-template-columns: 1fr;
+  }
+  .status-form {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+  .status-form .profile-editor-actions {
+    grid-column: auto;
+  }
+  .profile-photo-wrap {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    justify-items: start;
+  }
+  .public-profile-photo-wrap {
+    grid-template-columns: 1fr;
+    align-items: start;
+    justify-items: center;
+  }
+}

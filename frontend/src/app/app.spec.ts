@@ -1274,6 +1274,116 @@ describe('App', () => {
     );
   });
 
+  it('shows sender avatars for incoming messages and names in group conversations', async () => {
+    const currentUser: Profile = {
+      id: 1,
+      username: 'ada',
+      displayName: 'Ada',
+      bio: '',
+      photoUrl: null,
+      availability: 'AVAILABLE',
+      customStatus: '',
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    const sender: Profile = {
+      ...currentUser,
+      id: 2,
+      username: 'bea',
+      displayName: 'Bea',
+      photoUrl: '/uploads/bea.jpg',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(currentUser);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(currentUser));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(currentUser));
+
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    const group: Conversation = {
+      id: 20,
+      group: true,
+      friend: null,
+      participants: [currentUser, sender],
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    };
+    component.setActivePanel('chat');
+    component.selectedConversation.set(group);
+    TestBed.inject(ChatRealtimeService).messages.set([
+      {
+        id: 1,
+        conversationId: group.id,
+        senderUsername: sender.username,
+        content: 'Cześć od Bei',
+        sentAt: '2026-01-01T00:00:00Z',
+        displayedAt: null,
+        reactions: [],
+        imageUrl: null,
+        audioUrl: null,
+        readBy: [],
+      },
+      {
+        id: 2,
+        conversationId: group.id,
+        senderUsername: sender.username,
+        content: 'Druga wiadomość',
+        sentAt: '2026-01-01T00:00:30Z',
+        displayedAt: null,
+        reactions: [],
+        imageUrl: null,
+        audioUrl: null,
+        readBy: [],
+      },
+      {
+        id: 3,
+        conversationId: group.id,
+        senderUsername: currentUser.username,
+        content: 'Cześć!',
+        sentAt: '2026-01-01T00:01:00Z',
+        displayedAt: null,
+        reactions: [],
+        imageUrl: null,
+        audioUrl: null,
+        readBy: [],
+      },
+    ]);
+    fixture.detectChanges();
+
+    expect(
+      fixture.nativeElement.querySelector('.composer textarea[aria-label="Napisz wiadomość"]'),
+    ).toBeTruthy();
+
+    const messageRows = fixture.nativeElement.querySelectorAll(
+      '.message-row',
+    ) as NodeListOf<HTMLElement>;
+    expect(messageRows[0].querySelector('.message-sender-avatar')).toBeNull();
+    expect(messageRows[0].querySelector('.message-avatar-spacer')).toBeTruthy();
+    const avatarButton = messageRows[1].querySelector(
+      'button.message-sender-avatar',
+    ) as HTMLButtonElement;
+    expect(avatarButton?.getAttribute('aria-label')).toBe('Otwórz profil: Bea');
+    expect(avatarButton.querySelector('img')?.getAttribute('src')).toContain('bea.jpg');
+    expect(messageRows[0].querySelector('.message-author-name')?.textContent).toContain('Bea');
+    expect(messageRows[1].querySelector('.message-author-name')).toBeNull();
+    expect(messageRows[2].querySelector('.message-sender-avatar')).toBeNull();
+
+    component.selectedConversation.set({
+      id: 21,
+      friend: sender,
+      participants: [currentUser, sender],
+      lastMessage: '',
+      updatedAt: '2026-01-01T00:00:00Z',
+    });
+    TestBed.inject(ChatRealtimeService).messages.set([
+      { ...TestBed.inject(ChatRealtimeService).messages()[0], conversationId: 21 },
+    ]);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.message-sender-avatar')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.message-author-name')).toBeNull();
+  });
+
   it('switches between a mobile conversation and the full conversation list', async () => {
     const profile: Profile = {
       id: 1,
@@ -1308,12 +1418,18 @@ describe('App', () => {
     const chatLayout = fixture.nativeElement.querySelector('.chat-layout') as HTMLElement;
     expect(component.mobileConversationListOpen()).toBe(false);
     expect(chatLayout.classList.contains('mobile-conversation-list-open')).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).classList.contains('chat-list-active')).toBe(
+      false,
+    );
 
     (fixture.nativeElement.querySelector('.mobile-chat-back') as HTMLButtonElement).click();
     fixture.detectChanges();
 
     expect(component.mobileConversationListOpen()).toBe(true);
     expect(chatLayout.classList.contains('mobile-conversation-list-open')).toBe(true);
+    expect((fixture.nativeElement as HTMLElement).classList.contains('chat-list-active')).toBe(
+      true,
+    );
     expect(fixture.nativeElement.querySelector('.conversation-heading h1')?.textContent).toContain(
       'Wiadomości',
     );
@@ -1321,14 +1437,15 @@ describe('App', () => {
       'Nowa grupa',
     );
     expect(
-      fixture.nativeElement
-        .querySelector('.chat-send-button')
-        ?.getAttribute('aria-label'),
+      fixture.nativeElement.querySelector('.chat-send-button')?.getAttribute('aria-label'),
     ).toBe('Wyślij wiadomość');
 
     (fixture.nativeElement.querySelector('.conversation-item') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(component.mobileConversationListOpen()).toBe(false);
+    expect((fixture.nativeElement as HTMLElement).classList.contains('chat-list-active')).toBe(
+      false,
+    );
   });
 
   it('shows when the friend is typing and sends the local typing state', async () => {
@@ -1369,8 +1486,8 @@ describe('App', () => {
     );
 
     const input = fixture.nativeElement.querySelector(
-      'input[formControlName="content"]',
-    ) as HTMLInputElement;
+      'textarea[formControlName="content"]',
+    ) as HTMLTextAreaElement;
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     fixture.componentInstance.messageForm.controls.content.setValue('Hej!');
@@ -1531,6 +1648,8 @@ describe('App', () => {
       const player = fixture.nativeElement.querySelector('.message-audio') as HTMLAudioElement;
       expect(player.getAttribute('src')).toBe(voiceMessage.audioUrl);
       expect(player.controls).toBe(true);
+      expect(player.closest('.message-bubble')?.classList.contains('audio-message')).toBe(true);
+      expect(player.closest('app-chat-message')?.classList.contains('audio-message')).toBe(true);
     } finally {
       vi.unstubAllGlobals();
       if (mediaDevicesDescriptor) {
@@ -1690,9 +1809,7 @@ describe('App', () => {
     vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
     const api = TestBed.inject(SocialApiService);
     vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
-    vi.spyOn(api, 'getConversations').mockReturnValue(
-      of([firstConversation, secondConversation]),
-    );
+    vi.spyOn(api, 'getConversations').mockReturnValue(of([firstConversation, secondConversation]));
 
     const realtime = TestBed.inject(ChatRealtimeService);
     let receiveMessage: ((message: ChatMessage) => void) | undefined;
@@ -1707,10 +1824,9 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(fixture.componentInstance.conversations().map((conversation) => conversation.id)).toEqual([
-      secondConversation.id,
-      firstConversation.id,
-    ]);
+    expect(
+      fixture.componentInstance.conversations().map((conversation) => conversation.id),
+    ).toEqual([secondConversation.id, firstConversation.id]);
 
     receiveMessage?.({
       id: 1,
@@ -2008,24 +2124,25 @@ describe('App', () => {
 
     const app = fixture.componentInstance;
     const input = fixture.nativeElement.querySelector(
-      'input[formControlName="content"]',
-    ) as HTMLInputElement;
+      'textarea[formControlName="content"]',
+    ) as HTMLTextAreaElement;
     app.messageForm.controls.content.setValue('Hello');
     fixture.detectChanges();
     input.focus();
     fixture.detectChanges();
-    expect(app.composerFocused()).toBe(true);
+    const composer = fixture.nativeElement.querySelector('.composer') as HTMLFormElement;
+    expect(composer.classList.contains('composer-focused')).toBe(true);
 
     const actionsToggle = fixture.nativeElement.querySelector(
       '.composer-actions-toggle',
     ) as HTMLButtonElement;
     actionsToggle.click();
     fixture.detectChanges();
-    expect(app.composerActionsExpanded()).toBe(true);
+    expect(composer.classList.contains('composer-actions-expanded')).toBe(true);
     expect(actionsToggle.getAttribute('aria-expanded')).toBe('true');
     actionsToggle.click();
     fixture.detectChanges();
-    expect(app.composerActionsExpanded()).toBe(false);
+    expect(composer.classList.contains('composer-actions-expanded')).toBe(false);
     expect(actionsToggle.getAttribute('aria-expanded')).toBe('false');
 
     const mobileEmojiToggle = fixture.nativeElement.querySelector(
@@ -2211,10 +2328,18 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
       1,
     );
-    expect(bubbles[0].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeNull();
-    expect(bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeNull();
-    expect(bubbles[1].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
-    expect(bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
+    expect(
+      bubbles[0].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeNull();
+    expect(
+      bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeNull();
+    expect(
+      bubbles[1].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeTruthy();
+    expect(
+      bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeTruthy();
     expect(bubbles[1].getAttribute('aria-expanded')).toBe('true');
     expect(bubbles[0].getAttribute('aria-expanded')).toBe('false');
 
@@ -2223,7 +2348,9 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
       2,
     );
-    expect(bubbles[0].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
+    expect(
+      bubbles[0].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeTruthy();
 
     bubbles[0].click();
     fixture.detectChanges();
@@ -2237,15 +2364,23 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelectorAll('.message-meta-collapse.expanded')).toHaveLength(
       1,
     );
-    expect(bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
+    expect(
+      bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeTruthy();
 
     bubbles[2].click();
     fixture.detectChanges();
-    expect(bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
+    expect(
+      bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeTruthy();
     bubbles[2].click();
     fixture.detectChanges();
-    expect(bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeNull();
-    expect(bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle')).toBeTruthy();
+    expect(
+      bubbles[2].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeNull();
+    expect(
+      bubbles[3].closest('.message-row')?.querySelector('.message-reaction-toggle'),
+    ).toBeTruthy();
   });
 
   it('does not show the sign-in form while restoring a session', () => {
@@ -2502,9 +2637,7 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    const toggle = fixture.nativeElement.querySelector(
-      '.notification-toggle',
-    ) as HTMLButtonElement;
+    const toggle = fixture.nativeElement.querySelector('.notification-toggle') as HTMLButtonElement;
     expect(toggle.getAttribute('aria-label')).toBe('Powiadomienia, nieprzeczytane: 1');
     expect(toggle.querySelector('.notification-bell')).toBeTruthy();
     toggle?.click();

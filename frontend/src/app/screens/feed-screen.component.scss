@@ -1,0 +1,74 @@
+:host {
+  display: contents;
+}
+
+.feed-page {
+  width: min(100%, 48rem);
+  margin-inline: auto;
+}
+
+.feed-search {
+  width: min(100%, 32rem);
+  margin: 0 auto 1rem;
+}
+
+.feed-search mat-form-field {
+  width: 100%;
+}
+
+.feed-load-status {
+  margin: 1rem 0;
+  color: var(--bebok-muted);
+  text-align: center;
+}
+
+.feed-load-more {
+  display: block;
+  margin: 1rem auto 0;
+}
+
+.post-composer-card {
+  margin-bottom: 1.1rem;
+}
+
+.post-composer-card h2 {
+  margin-top: 0;
+  color: var(--bebok-ink);
+  font-size: 1.1rem;
+}
+
+.post-composer {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.post-composer mat-form-field {
+  width: 100%;
+}
+
+.post-composer-actions,
+.selected-post-image {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.post-composer-actions {
+  justify-content: space-between;
+}
+
+.selected-post-image {
+  justify-content: space-between;
+  color: var(--bebok-muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.remove-post-image {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--bebok-muted);
+  font-size: 0.85rem;
+}

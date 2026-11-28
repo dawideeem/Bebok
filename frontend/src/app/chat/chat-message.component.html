@@ -1,0 +1,143 @@
+@if (!mine()) {
+  @if (lastInRun()) {
+    @if (sender(); as sender) {
+      <button
+        class="message-sender-avatar"
+        type="button"
+        [attr.aria-label]="'Otwórz profil: ' + sender.displayName"
+        [title]="sender.displayName"
+        (click)="profileOpened.emit(sender)"
+      >
+        <app-profile-avatar [displayName]="sender.displayName" [photoUrl]="sender.photoUrl" />
+      </button>
+    } @else {
+      <app-profile-avatar
+        class="message-sender-avatar"
+        [displayName]="message().senderUsername"
+        [photoUrl]="null"
+      />
+    }
+  } @else {
+    <span class="message-avatar-spacer" aria-hidden="true"></span>
+  }
+}
+<div class="message-card">
+  @if (group() && !mine() && firstInRun()) {
+    <span class="message-author-name">{{ senderDisplayName() }}</span>
+  }
+  <div
+    class="message-bubble"
+    [class.audio-message]="!!message().audioUrl"
+    [attr.role]="message().audioUrl ? 'group' : 'button'"
+    tabindex="0"
+    [attr.aria-expanded]="expanded()"
+    (click)="metaToggled.emit($event)"
+    (keydown.enter)="metaToggled.emit($event)"
+    (keydown.space)="metaToggled.emit($event)"
+  >
+    @if (message().imageUrl) {
+      <img
+        class="message-image"
+        [src]="message().imageUrl"
+        [alt]="'Zdjęcie od ' + message().senderUsername"
+        (load)="contentLoaded.emit()"
+      />
+    }
+    @if (message().audioUrl) {
+      <audio
+        class="message-audio"
+        controls
+        preload="metadata"
+        [src]="message().audioUrl"
+        [attr.aria-label]="'Głosówka od ' + message().senderUsername"
+        (loadedmetadata)="contentLoaded.emit()"
+      ></audio>
+    }
+    @if (message().content) {
+      <p>{{ message().content }}</p>
+    }
+    <div
+      class="message-meta-collapse"
+      [class.expanded]="expanded()"
+      [attr.aria-hidden]="!expanded()"
+    >
+      <div class="message-meta">
+        <time [attr.datetime]="message().sentAt">{{ message().sentAt | date: 'shortTime' }}</time>
+        @if (mine()) {
+          <span class="message-status" [title]="statusLabel()">{{ statusLabel() }}</span>
+        }
+      </div>
+    </div>
+  </div>
+  @if (message().reactions.length) {
+    <div class="message-reactions" aria-label="Reakcje">
+      @for (reaction of message().reactions; track reaction.emoji) {
+        <button
+          class="reaction-chip"
+          type="button"
+          [class.selected]="reaction.usernames.includes(currentUsername())"
+          [attr.aria-pressed]="reaction.usernames.includes(currentUsername())"
+          [attr.aria-label]="'Reakcja ' + reaction.emoji + ', ' + reaction.usernames.length"
+          [disabled]="reactionPending()"
+          (click)="reactionToggled.emit(reaction.emoji)"
+        >
+          {{ reaction.emoji }} {{ reaction.usernames.length }}
+        </button>
+      }
+    </div>
+  }
+  @if (showActions()) {
+    <div class="message-actions">
+      @if (!currentUserReacted()) {
+        <button
+          class="message-reaction-toggle"
+          type="button"
+          [attr.aria-expanded]="pickerOpen()"
+          aria-controls="message-reaction-picker"
+          aria-label="Dodaj reakcję"
+          [disabled]="reactionPending()"
+          (click)="pickerToggled.emit()"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="9" cy="12" r="6" />
+            <path d="M7 10v.01M11 10v.01M6.8 13a3.2 3.2 0 0 0 4.4 0M18 13v8M14.5 17.5h7" />
+          </svg>
+        </button>
+      }
+      @if (pickerOpen()) {
+        <div
+          id="message-reaction-picker"
+          class="message-reaction-picker"
+          role="group"
+          aria-label="Reaguj na wiadomość"
+        >
+          <div class="message-reaction-picker-header">
+            <span>Wybierz reakcję</span>
+            <button
+              class="close-reaction-picker"
+              type="button"
+              aria-label="Zamknij wybór reakcji"
+              (click)="pickerClosed.emit()"
+            >
+              ×
+            </button>
+          </div>
+          <div class="message-reaction-picker-options">
+            @for (reaction of reactionEmojis; track reaction.value) {
+              <button
+                class="emoji-option"
+                type="button"
+                [attr.aria-label]="'Reaguj: ' + reaction.label"
+                [title]="reaction.label"
+                [disabled]="reactionPending()"
+                (click)="reactionToggled.emit(reaction.value)"
+              >
+                {{ reaction.value }}
+              </button>
+            }
+          </div>
+        </div>
+      }
+    </div>
+  }
+</div>

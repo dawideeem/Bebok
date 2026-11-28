@@ -1,0 +1,236 @@
+:host {
+  display: contents;
+}
+
+.notification-sound-controls button.push-enable {
+  min-height: 2.65rem;
+  margin: 0;
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: var(--bebok-purple);
+  color: var(--bebok-on-purple);
+  font-size: 0.9rem;
+  font-weight: 700;
+  box-shadow: 0 0.25rem 0.75rem var(--bebok-shadow);
+}
+
+.notification-sound-controls button.push-enable:hover:not(:disabled) {
+  background: var(--bebok-clay);
+  color: var(--bebok-brand-ink);
+}
+
+.notification-sound-controls button.push-enable:focus-visible {
+  outline: 3px solid var(--bebok-purple);
+  outline-offset: 3px;
+}
+
+.push-notification-hint {
+  max-width: 22rem;
+}
+
+@media (max-width: 760px) {
+  :host-context(.chat-active:not(.chat-list-active)) {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .notification-toggle {
+    width: 2.5rem;
+    min-width: 2.5rem;
+    padding: 0;
+    font-size: 0.78rem;
+  }
+  .notification-toggle .mdc-button__label {
+    justify-content: center;
+  }
+}
+
+.notification-anchor {
+  position: relative;
+}
+
+.notification-toggle {
+  display: inline-flex;
+  align-items: center;
+}
+
+.notification-bell {
+  display: inline-flex;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.notification-bell svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.notification-count {
+  display: inline-grid;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  place-items: center;
+  margin-left: 2px;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  color: var(--bebok-on-purple);
+  background: var(--bebok-purple);
+  font-size: 0.75rem;
+  line-height: 1;
+}
+
+.notification-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.65rem);
+  right: 0;
+  width: min(22rem, calc(100vw - 1.5rem));
+  min-width: 0;
+  max-height: min(28rem, calc(100dvh - 6rem));
+  overflow: auto;
+  padding: 0.75rem;
+  white-space: normal;
+  border: 1px solid var(--bebok-border);
+  border-radius: 1rem;
+  background: var(--bebok-surface);
+  box-shadow: 0 1rem 2.5rem var(--bebok-shadow);
+}
+
+.notification-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  margin: 0 0.5rem 0.65rem;
+}
+
+.notification-header-top {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.notification-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.clear-notifications {
+  flex: 0 0 auto;
+  padding-inline: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.notification-sound-controls,
+.notification-sound-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.notification-sound-controls {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  font-size: 0.8rem;
+}
+
+.notification-sound-controls label {
+  white-space: nowrap;
+}
+
+.notification-sound-controls input {
+  margin: 0;
+}
+
+.push-notification-controls {
+  display: grid;
+  justify-items: start;
+  gap: 0.1rem;
+  padding-top: 0.15rem;
+  border-top: 1px solid var(--bebok-border);
+}
+
+.push-notification-controls p {
+  margin: 0;
+  color: var(--bebok-muted);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
+.notification-item {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0.6rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.notification-item:hover {
+  background: var(--bebok-surface-soft);
+}
+
+.notification-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.notification-title,
+.notification-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-copy time {
+  color: var(--bebok-muted);
+  font-size: 0.75rem;
+}
+
+.unread-dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: 0 0 auto;
+  margin-top: 0.35rem;
+  border-radius: 50%;
+  background: var(--bebok-purple);
+}
+
+.notification-empty {
+  margin: 0;
+  padding: 0.75rem 0.5rem;
+  color: var(--bebok-muted);
+  font-size: 0.875rem;
+}
+
+@media (max-width: 760px) {
+  .notification-panel {
+    width: min(22rem, calc(100vw - 5rem));
+  }
+}
+
+@media (max-width: 360px) {
+  .notification-toggle {
+    padding-inline: 0.5rem;
+  }
+}

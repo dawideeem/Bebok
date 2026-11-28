@@ -1,0 +1,212 @@
+:host {
+  display: contents;
+}
+
+.search-row button,
+.composer button {
+  min-height: 3.5rem;
+}
+
+.composer {
+  display: flex;
+  align-items: start;
+  gap: 0.7rem;
+  padding: 1rem 1.15rem 0.35rem;
+  border-top: 1px solid var(--bebok-border);
+}
+
+.composer mat-form-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.composer textarea {
+  line-height: 1.35;
+  resize: none;
+  overflow-y: auto;
+}
+
+.composer-actions {
+  display: flex;
+  max-width: 12rem;
+  align-items: center;
+  gap: 0.7rem;
+  overflow: hidden;
+  transition:
+    max-width 180ms ease,
+    opacity 140ms ease;
+}
+
+.composer .composer-actions-toggle,
+.composer .mobile-emoji-toggle {
+  display: none;
+}
+
+.composer .chat-image-toggle {
+  min-width: 2.5rem;
+  flex: 0 0 2.5rem;
+  padding: 0;
+}
+
+.composer .chat-voice-toggle {
+  min-width: 2.5rem;
+  flex: 0 0 2.5rem;
+  padding: 0;
+}
+
+.composer .chat-voice-toggle.recording {
+  color: var(--bebok-danger);
+}
+
+.composer .chat-voice-cancel {
+  min-width: 2rem;
+  flex: 0 0 2rem;
+  padding: 0;
+}
+
+.voice-recording-time {
+  align-self: center;
+  color: var(--bebok-danger);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.emoji-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.45rem 1rem;
+  border-top: 1px solid var(--bebok-border);
+  background: var(--bebok-surface);
+}
+
+.emoji-picker {
+  max-height: 9rem;
+  align-content: flex-start;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.composer .emoji-toggle {
+  min-width: 3rem;
+  flex: 0 0 3rem;
+  padding: 0;
+  font-size: 1.25rem;
+}
+
+.chat-send-icon {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .composer {
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.55rem 0.5rem calc(0.55rem + env(safe-area-inset-bottom) + 8px);
+  }
+  .composer-actions {
+    gap: 0.35rem;
+  }
+  .composer .composer-actions-toggle {
+    display: inline-flex;
+    width: 0;
+    height: 2.15rem;
+    min-width: 0;
+    min-height: 2.15rem;
+    flex: 0 0 0;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 0;
+    border-radius: 50%;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      width 180ms ease,
+      min-width 180ms ease,
+      flex-basis 180ms ease,
+      opacity 140ms ease;
+  }
+  .composer.composer-focused .composer-actions-toggle {
+    width: 2.15rem;
+    min-width: 2.15rem;
+    flex-basis: 2.15rem;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+  }
+  .composer-actions-toggle svg {
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+  .composer.composer-focused:not(.composer-actions-expanded) .composer-actions {
+    max-width: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .composer button {
+    min-height: 2.15rem;
+  }
+  .composer .desktop-emoji-toggle {
+    display: none;
+  }
+  .composer .mobile-emoji-toggle {
+    display: inline-flex;
+    width: 2.15rem;
+    height: 2.15rem;
+    min-width: 2.15rem;
+    min-height: 2.15rem;
+    margin-right: 4px;
+    border-radius: 50%;
+    font-size: 1.05rem;
+  }
+  .composer .chat-image-toggle,
+  .composer .chat-voice-toggle,
+  .composer .chat-voice-cancel {
+    width: 2.15rem;
+    height: 2.15rem;
+    min-width: 2.15rem;
+    flex-basis: 2.15rem;
+    border-radius: 50%;
+    font-size: 1rem;
+  }
+  .composer .chat-voice-cancel {
+    min-width: 1.9rem;
+    flex-basis: 1.9rem;
+  }
+  .composer mat-form-field {
+    align-self: center;
+    margin: 0;
+    --mat-form-field-container-vertical-padding: 0.5rem;
+    --mat-form-field-outlined-container-shape: 20px;
+  }
+  .composer .chat-send-button {
+    width: 2.35rem;
+    height: 2.35rem;
+    min-width: 2.35rem;
+    min-height: 2.35rem;
+    flex: 0 0 2.35rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .chat-send-label {
+    display: none;
+  }
+  .chat-send-icon {
+    display: block;
+    width: 1.2rem;
+    height: 1.2rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+}

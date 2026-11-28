@@ -1,0 +1,293 @@
+@if (app().viewedProfile(); as profile) {
+  <section class="profile-page" animate.enter="tab-enter">
+    <header class="section-heading">
+      <p class="eyebrow">Profil użytkownika</p>
+      <h1>{{ profile.displayName }}</h1>
+      <p class="muted">@{{ profile.username }}</p>
+      <button mat-button type="button" (click)="app().returnFromUserProfile()">Wróć</button>
+      @if (profile.id !== app().auth.currentUser()?.id) {
+        <button
+          mat-stroked-button
+          type="button"
+          class="profile-follow-button"
+          [disabled]="app().followStatusLoading() || app().followMutationPending()"
+          [attr.aria-pressed]="app().viewedProfileFollowed()"
+          (click)="app().toggleViewedProfileFollow()"
+        >
+          @if (app().followStatusLoading()) {
+            Sprawdzam...
+          } @else if (app().viewedProfileFollowed()) {
+            Przestań obserwować
+          } @else {
+            Obserwuj
+          }
+        </button>
+      }
+    </header>
+    <mat-card class="profile-card">
+      <div class="profile-photo-wrap public-profile-photo-wrap">
+        @if (profile.photoUrl; as photoUrl) {
+          <img
+            class="profile-photo"
+            [src]="photoUrl"
+            [alt]="'Zdjęcie profilowe: ' + profile.displayName"
+          />
+        } @else {
+          <div class="profile-placeholder" aria-hidden="true">
+            {{ profile.displayName.charAt(0) }}
+          </div>
+        }
+      </div>
+      <div class="public-profile-details">
+        <p class="public-profile-presence" [class.presence-offline]="!profile.online">
+          <span
+            class="presence-dot"
+            [class.online]="profile.online"
+            [class.available]="profile.online && profile.availability === 'AVAILABLE'"
+            [class.busy]="profile.online && profile.availability === 'BUSY'"
+            [class.away]="profile.online && profile.availability === 'AFK'"
+          ></span>
+          {{ app().profilePresenceLabel(profile) }}
+        </p>
+        @if (profile.online && profile.customStatus) {
+          <p class="friend-status-message">{{ profile.customStatus }}</p>
+        }
+        <h2>O mnie</h2>
+        <p>{{ profile.bio || 'Ta osoba nie dodała jeszcze opisu.' }}</p>
+      </div>
+    </mat-card>
+    <section class="profile-posts">
+      <h2>Wpisy {{ profile.displayName }}</h2>
+      @if (app().canViewProfilePosts(profile)) {
+        @for (post of app().profilePosts(); track post.id; let index = $index) {
+          <article
+            class="post-card"
+            animate.enter="list-item-enter"
+            [style.animation-delay.ms]="app().staggerDelay(index)"
+          >
+            <header class="post-header">
+              <span class="post-author">
+                <app-profile-avatar
+                  [displayName]="profile.displayName"
+                  [photoUrl]="profile.photoUrl"
+                />
+                <span>
+                  <strong>{{ profile.displayName }}</strong>
+                  <span class="muted">@{{ profile.username }}</span>
+                </span>
+              </span>
+              <time [attr.datetime]="post.createdAt">{{ post.createdAt | date: 'medium' }}</time>
+            </header>
+            @if (post.content) {
+              <p class="post-content">{{ post.content }}</p>
+            }
+            @if (post.imageUrl) {
+              <img
+                class="post-image"
+                [src]="post.imageUrl"
+                [alt]="'Zdjęcie dodane przez ' + profile.displayName"
+              />
+            }
+            <ng-container
+              [ngTemplateOutlet]="postInteractions()"
+              [ngTemplateOutletContext]="{ $implicit: post }"
+            ></ng-container>
+          </article>
+        } @empty {
+          <p class="muted">Ta osoba nie opublikowała jeszcze wpisów.</p>
+        }
+      } @else {
+        <p class="muted">Wpisy są widoczne tylko dla znajomych.</p>
+      }
+    </section>
+  </section>
+} @else {
+  <section class="profile-page" animate.enter="tab-enter">
+    <mat-card class="profile-overview-card">
+      <div class="profile-overview-header">
+        <div class="profile-overview-identity">
+          @if (app().auth.currentUser()?.photoUrl; as photoUrl) {
+            <img
+              class="profile-photo profile-overview-photo"
+              [src]="photoUrl"
+              alt="Twoje zdjęcie profilowe"
+            />
+          } @else {
+            <div class="profile-placeholder profile-overview-placeholder" aria-hidden="true">
+              {{ app().auth.currentUser()?.displayName?.charAt(0) }}
+            </div>
+          }
+          <div class="profile-overview-copy">
+            <p class="eyebrow">Twój profil</p>
+            <h1>{{ app().auth.currentUser()?.displayName }}</h1>
+            <p class="muted">@{{ app().auth.currentUser()?.username }}</p>
+          </div>
+        </div>
+        <div class="profile-overview-actions">
+          <button
+            mat-stroked-button
+            type="button"
+            class="edit-profile-button"
+            aria-controls="profile-editor"
+            [attr.aria-expanded]="app().profileEditorOpen()"
+            (click)="app().toggleProfileEditor()"
+          >
+            Edytuj informacje
+          </button>
+          <button
+            mat-stroked-button
+            type="button"
+            aria-controls="status-editor"
+            [attr.aria-expanded]="app().statusEditorOpen()"
+            (click)="app().toggleStatusEditor()"
+          >
+            Edytuj status
+          </button>
+          <label
+            class="photo-upload"
+            for="profile-photo"
+            title="JPG/PNG do 20 MB; zdjęcie zostanie skompresowane przed wysłaniem"
+          >
+            Zmień zdjęcie
+          </label>
+          <input
+            id="profile-photo"
+            class="visually-hidden"
+            type="file"
+            accept="image/png,image/jpeg"
+            (change)="app().uploadPhoto($event)"
+          />
+        </div>
+      </div>
+      <div class="profile-summary-grid">
+        <section class="profile-summary-item">
+          <h2>O mnie</h2>
+          <p>{{ app().auth.currentUser()?.bio || 'Dodaj krótki opis o sobie.' }}</p>
+        </section>
+        <section class="profile-summary-item">
+          <h2>Status</h2>
+          <p>
+            {{ app().presenceLabel(app().auth.currentUser()?.availability ?? 'AVAILABLE') }}
+          </p>
+          @if (app().auth.currentUser()?.customStatus; as customStatus) {
+            <p class="profile-custom-status">💬 {{ customStatus }}</p>
+          } @else {
+            <p class="muted">Nie ustawiono krótkiego statusu.</p>
+          }
+        </section>
+      </div>
+      @if (app().profileEditorOpen()) {
+        <div id="profile-editor" class="profile-editor">
+          <h2>Edytuj informacje</h2>
+          <form
+            [formGroup]="app().profileForm"
+            (ngSubmit)="app().saveProfile()"
+            class="profile-form"
+          >
+            <mat-form-field appearance="outline">
+              <mat-label>Nazwa wyświetlana</mat-label>
+              <input matInput formControlName="displayName" maxlength="60" />
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>O mnie</mat-label>
+              <textarea matInput formControlName="bio" maxlength="500" rows="3"></textarea>
+              <mat-hint align="end">
+                {{ app().profileForm.controls.bio.value.length }}/500
+              </mat-hint>
+            </mat-form-field>
+            <div class="profile-editor-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="submit"
+                [disabled]="app().profileForm.invalid || app().busy()"
+              >
+                Zapisz
+              </button>
+              <button mat-button type="button" (click)="app().closeProfileEditor()">Anuluj</button>
+            </div>
+          </form>
+        </div>
+      }
+      @if (app().statusEditorOpen()) {
+        <div id="status-editor" class="profile-editor">
+          <h2>Edytuj status</h2>
+          <p class="muted">Dostępność niewidoczna będzie pokazywana innym jako offline.</p>
+          <form [formGroup]="app().statusForm" (ngSubmit)="app().saveStatus()" class="status-form">
+            <mat-form-field appearance="outline">
+              <mat-label>Dostępność</mat-label>
+              <select matNativeControl formControlName="availability">
+                @for (option of app().availabilityOptions; track option.value) {
+                  <option [value]="option.value">{{ option.label }}</option>
+                }
+              </select>
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Krótki status</mat-label>
+              <input matInput formControlName="customStatus" maxlength="30" />
+              <mat-hint align="end">
+                {{ (app().statusForm.controls.customStatus.value ?? '').length }}/30
+              </mat-hint>
+            </mat-form-field>
+            <div class="profile-editor-actions">
+              <button
+                mat-flat-button
+                color="primary"
+                type="submit"
+                [disabled]="app().statusForm.invalid || app().busy()"
+              >
+                Zapisz
+              </button>
+              <button mat-button type="button" (click)="app().closeStatusEditor()">Anuluj</button>
+            </div>
+          </form>
+        </div>
+      }
+    </mat-card>
+    <section class="profile-posts">
+      <h2>Twoje wpisy</h2>
+      @for (post of app().profilePosts(); track post.id; let index = $index) {
+        <article
+          class="post-card"
+          animate.enter="list-item-enter"
+          [style.animation-delay.ms]="app().staggerDelay(index)"
+        >
+          <header class="post-header">
+            <span class="post-author">
+              <app-profile-avatar
+                [displayName]="app().auth.currentUser()?.displayName ?? ''"
+                [photoUrl]="app().auth.currentUser()?.photoUrl ?? null"
+              />
+              <span>
+                <strong>{{ app().auth.currentUser()?.displayName }}</strong>
+                <span class="muted">@{{ app().auth.currentUser()?.username }}</span>
+              </span>
+            </span>
+            <div class="post-meta">
+              <time [attr.datetime]="post.createdAt">{{ post.createdAt | date: 'medium' }}</time>
+              @if (post.updatedAt !== post.createdAt) {
+                <span class="muted">Edytowano</span>
+              }
+              <div class="post-actions">
+                <button mat-button type="button" (click)="app().startEditPost(post)">Edytuj</button>
+                <button mat-button type="button" (click)="app().deletePost(post)">Usuń</button>
+              </div>
+            </div>
+          </header>
+          @if (post.content) {
+            <p class="post-content">{{ post.content }}</p>
+          }
+          @if (post.imageUrl) {
+            <img class="post-image" [src]="post.imageUrl" alt="Zdjęcie z Twojego wpisu" />
+          }
+          <ng-container
+            [ngTemplateOutlet]="postInteractions()"
+            [ngTemplateOutletContext]="{ $implicit: post }"
+          ></ng-container>
+        </article>
+      } @empty {
+        <p class="muted">Nie masz jeszcze żadnych wpisów. Opublikuj pierwszy w Aktualnościach.</p>
+      }
+    </section>
+  </section>
+}

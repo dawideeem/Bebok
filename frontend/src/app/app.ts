@@ -1,9 +1,8 @@
-import { DatePipe, DOCUMENT, NgTemplateOutlet } from '@angular/common';
+import { DatePipe, DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   Component,
   DestroyRef,
-  ElementRef,
   HostListener,
   afterNextRender,
   afterRenderEffect,
@@ -16,17 +15,11 @@ import {
 import {
   AbstractControl,
   FormBuilder,
-  ReactiveFormsModule,
   ValidationErrors,
   ValidatorFn,
   Validators,
 } from '@angular/forms';
 import { MatButtonModule } from '@angular/material/button';
-import { MatCardModule } from '@angular/material/card';
-import { MatExpansionModule } from '@angular/material/expansion';
-import { MatFormFieldModule } from '@angular/material/form-field';
-import { MatInputModule } from '@angular/material/input';
-import { MatToolbarModule } from '@angular/material/toolbar';
 import { TimeoutError, forkJoin, from, switchMap, timeout } from 'rxjs';
 import { AuthService } from './auth.service';
 import { ChatRealtimeService } from './chat-realtime.service';
@@ -34,6 +27,14 @@ import { ImageCompressionService, MAX_IMAGE_SOURCE_BYTES } from './image-compres
 import { PushNotificationService } from './push-notification.service';
 import { SocialApiService } from './social-api.service';
 import { ProfileAvatar } from './profile-avatar';
+import { AuthScreenComponent } from './auth/auth-screen.component';
+import { AppNavigationComponent } from './navigation/app-navigation.component';
+import { FeedScreenComponent } from './screens/feed-screen.component';
+import { PeopleScreenComponent } from './screens/people-screen.component';
+import { SettingsScreenComponent } from './screens/settings-screen.component';
+import { AdminScreenComponent } from './screens/admin-screen.component';
+import { ProfileScreenComponent } from './screens/profile-screen.component';
+import { ChatScreenComponent } from './screens/chat-screen.component';
 import {
   AdminUser,
   AccountSettings,
@@ -65,29 +66,32 @@ const PUSH_DETACH_BEFORE_LOGOUT_TIMEOUT_MS = 2000;
 const POST_SAVE_TIMEOUT_MS = 30_000;
 const MAX_VOICE_RECORDING_SECONDS = 120;
 const MAX_VOICE_MESSAGE_BYTES = 5 * 1024 * 1024;
-const REACTION_EMOJI_VALUES = new Set(['😀', '❤️', '😂', '😮', '😢', '😡', '👍']);
 
 @Component({
   imports: [
     DatePipe,
-    NgTemplateOutlet,
-    ReactiveFormsModule,
     MatButtonModule,
-    MatCardModule,
-    MatExpansionModule,
-    MatFormFieldModule,
-    MatInputModule,
-    MatToolbarModule,
     ProfileAvatar,
+    AuthScreenComponent,
+    AppNavigationComponent,
+    FeedScreenComponent,
+    PeopleScreenComponent,
+    SettingsScreenComponent,
+    AdminScreenComponent,
+    ProfileScreenComponent,
+    ChatScreenComponent,
   ],
   host: {
     '[class.chat-active]': "activePanel() === 'chat' && !!auth.currentUser()",
+    '[class.chat-list-active]':
+      "activePanel() === 'chat' && !!auth.currentUser() && mobileConversationListOpen()",
   },
   selector: 'app-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })
 export class App {
+  readonly screenController = this;
   readonly auth = inject(AuthService);
   readonly realtime = inject(ChatRealtimeService);
   readonly pushNotifications = inject(PushNotificationService);
@@ -110,9 +114,6 @@ export class App {
   readonly mobileMenuOpen = signal(false);
   readonly groupCreationOpen = signal(false);
   readonly selectedGroupMemberIds = signal<Set<number>>(new Set());
-  readonly emojiPickerOpen = signal(false);
-  readonly composerFocused = signal(false);
-  readonly composerActionsExpanded = signal(false);
   readonly reactionPickerMessageId = signal<number | null>(null);
   private readonly messageMetaOverrides = signal(new Map<number, boolean>());
   readonly pendingReactionMessageIds = signal<Set<number>>(new Set());
@@ -188,8 +189,7 @@ export class App {
   private accountSettingsLoaded = false;
   private realtimeHasConnected = false;
   readonly groupName = this.formBuilder.nonNullable.control('', [Validators.maxLength(60)]);
-  private readonly messageList = viewChild<ElementRef<HTMLDivElement>>('messageList');
-  private readonly messageInput = viewChild<ElementRef<HTMLInputElement>>('messageInput');
+  private readonly chatScreen = viewChild(ChatScreenComponent);
   private typingTimer?: ReturnType<typeof setTimeout>;
   private typingConversationId?: number;
   private previousMessageScrollHeight = 0;
@@ -201,112 +201,6 @@ export class App {
   private voiceRecordingStartedAt = 0;
   private voiceConversationId: number | null = null;
   private voiceShouldSend = false;
-  readonly messageEmojis = [
-    { value: '😀', label: 'Uśmiech' },
-    { value: '😃', label: 'Radość' },
-    { value: '😄', label: 'Szeroki uśmiech' },
-    { value: '😂', label: 'Śmiech' },
-    { value: '🥰', label: 'Zachwyt' },
-    { value: '😍', label: 'Zakochanie' },
-    { value: '😉', label: 'Mrugnięcie' },
-    { value: '🤔', label: 'Myślenie' },
-    { value: '😢', label: 'Smutek' },
-    { value: '😡', label: 'Złość' },
-    { value: '👍', label: 'Kciuk w górę' },
-    { value: '👎', label: 'Kciuk w dół' },
-    { value: '🙌', label: 'Dłonie w górze' },
-    { value: '🙏', label: 'Podziękowanie' },
-    { value: '❤️', label: 'Serce' },
-    { value: '🎉', label: 'Świętowanie' },
-    { value: '🚀', label: 'Rakieta' },
-    { value: '😊', label: 'Uśmiech z zamkniętymi oczami' },
-    { value: '😁', label: 'Szeroki uśmiech z oczami' },
-    { value: '😆', label: 'Radosny śmiech' },
-    { value: '😅', label: 'Uśmiech z potem' },
-    { value: '😮', label: 'Zaskoczenie' },
-    { value: '😎', label: 'Okulary przeciwsłoneczne' },
-    { value: '🥳', label: 'Impreza' },
-    { value: '🤩', label: 'Gwiazdki w oczach' },
-    { value: '🤗', label: 'Przytulenie' },
-    { value: '🙃', label: 'Odwrócony uśmiech' },
-    { value: '😴', label: 'Sen' },
-    { value: '😭', label: 'Głośny płacz' },
-    { value: '😱', label: 'Przerażenie' },
-    { value: '😬', label: 'Skrępowanie' },
-    { value: '😇', label: 'Anioł' },
-    { value: '🤭', label: 'Chichot' },
-    { value: '👋', label: 'Machanie' },
-    { value: '✋', label: 'Otwarta dłoń' },
-    { value: '👌', label: 'Okej' },
-    { value: '✌️', label: 'Znak zwycięstwa' },
-    { value: '🤞', label: 'Skrzyżowane palce' },
-    { value: '🤟', label: 'Kocham cię' },
-    { value: '👏', label: 'Brawa' },
-    { value: '🤝', label: 'Uścisk dłoni' },
-    { value: '💪', label: 'Siła' },
-    { value: '🫶', label: 'Serce z dłoni' },
-    { value: '🙋', label: 'Zgłoszenie się' },
-    { value: '🤷', label: 'Wzruszenie ramionami' },
-    { value: '💛', label: 'Żółte serce' },
-    { value: '💚', label: 'Zielone serce' },
-    { value: '💙', label: 'Niebieskie serce' },
-    { value: '💜', label: 'Fioletowe serce' },
-    { value: '🖤', label: 'Czarne serce' },
-    { value: '🤍', label: 'Białe serce' },
-    { value: '💖', label: 'Błyszczące serce' },
-    { value: '💘', label: 'Serce ze strzałą' },
-    { value: '💔', label: 'Złamane serce' },
-    { value: '❤️‍🔥', label: 'Płonące serce' },
-    { value: '🐶', label: 'Pies' },
-    { value: '🐱', label: 'Kot' },
-    { value: '🐼', label: 'Panda' },
-    { value: '🦊', label: 'Lis' },
-    { value: '🐸', label: 'Żaba' },
-    { value: '🐻', label: 'Niedźwiedź' },
-    { value: '🐵', label: 'Małpa' },
-    { value: '🐰', label: 'Królik' },
-    { value: '🍕', label: 'Pizza' },
-    { value: '🍔', label: 'Hamburger' },
-    { value: '🍟', label: 'Frytki' },
-    { value: '🌮', label: 'Taco' },
-    { value: '🍿', label: 'Popcorn' },
-    { value: '🍰', label: 'Ciasto' },
-    { value: '🍩', label: 'Pączek' },
-    { value: '🍓', label: 'Truskawka' },
-    { value: '🍎', label: 'Jabłko' },
-    { value: '☕', label: 'Kawa' },
-    { value: '🍺', label: 'Piwo' },
-    { value: '🥂', label: 'Toast' },
-    { value: '⚽', label: 'Piłka nożna' },
-    { value: '🏀', label: 'Koszykówka' },
-    { value: '🎮', label: 'Gra' },
-    { value: '🎵', label: 'Muzyka' },
-    { value: '🎤', label: 'Mikrofon' },
-    { value: '🎬', label: 'Film' },
-    { value: '🎨', label: 'Sztuka' },
-    { value: '☀️', label: 'Słońce' },
-    { value: '🌙', label: 'Księżyc' },
-    { value: '⭐', label: 'Gwiazdka' },
-    { value: '✨', label: 'Błysk' },
-    { value: '🌈', label: 'Tęcza' },
-    { value: '🔥', label: 'Ogień' },
-    { value: '❄️', label: 'Śnieg' },
-    { value: '🌊', label: 'Fala' },
-    { value: '🌸', label: 'Kwiat' },
-    { value: '🍀', label: 'Czterolistna koniczyna' },
-    { value: '🎁', label: 'Prezent' },
-    { value: '📸', label: 'Zdjęcie' },
-    { value: '💡', label: 'Pomysł' },
-    { value: '💯', label: 'Sto punktów' },
-    { value: '✅', label: 'Gotowe' },
-    { value: '❌', label: 'Nie' },
-    { value: '💬', label: 'Dymek' },
-    { value: '🔔', label: 'Dzwonek' },
-    { value: '👑', label: 'Korona' },
-  ];
-  readonly reactionEmojis = this.messageEmojis.filter(({ value }) =>
-    REACTION_EMOJI_VALUES.has(value),
-  );
   readonly visibleMessages = computed(() => {
     const conversationId = this.selectedConversation()?.id;
     return conversationId === undefined
@@ -358,9 +252,7 @@ export class App {
   readonly friendTyping = computed(() => this.typingParticipants().length > 0);
   private readonly messageScrollKey = computed(() => {
     const messages = this.visibleMessages();
-    return `${this.activePanel()}:${this.mobileConversationListOpen()}:${
-      this.conversationSelectionVersion()
-    }:${this.selectedConversation()?.id ?? ''}:${messages.length}:${
+    return `${this.activePanel()}:${this.mobileConversationListOpen()}:${this.conversationSelectionVersion()}:${this.selectedConversation()?.id ?? ''}:${messages.length}:${
       messages.at(-1)?.id ?? ''
     }`;
   });
@@ -438,7 +330,7 @@ export class App {
         return;
       }
       this.lastMessageScrollKey = scrollKey;
-      const messageList = this.messageList()?.nativeElement;
+      const messageList = this.chatScreen()?.messageListElement();
       if (messageList) {
         if (this.preserveMessageScroll) {
           messageList.scrollTop += messageList.scrollHeight - this.previousMessageScrollHeight;
@@ -546,15 +438,14 @@ export class App {
 
     const scrollElement = this.document.scrollingElement ?? this.document.documentElement;
     const scrollPosition = Math.max(scrollElement.scrollTop, view.scrollY);
-    const distanceToBottom =
-      scrollElement.scrollHeight - scrollPosition - view.innerHeight;
+    const distanceToBottom = scrollElement.scrollHeight - scrollPosition - view.innerHeight;
     if (distanceToBottom <= 320) {
       this.loadMoreFeedPosts();
     }
   }
 
   onMessageListScroll(): void {
-    const messageList = this.messageList()?.nativeElement;
+    const messageList = this.chatScreen()?.messageListElement();
     if (messageList) {
       this.shouldStickToMessageBottom =
         messageList.scrollHeight - messageList.clientHeight - messageList.scrollTop <= 24;
@@ -608,7 +499,7 @@ export class App {
   }
 
   onMessageContentLoaded(): void {
-    const messageList = this.messageList()?.nativeElement;
+    const messageList = this.chatScreen()?.messageListElement();
     if (messageList && this.shouldStickToMessageBottom) {
       this.scheduleMessageScrollToBottom(messageList);
     }
@@ -628,25 +519,6 @@ export class App {
       clearTimeout(this.typingTimer);
     }
     this.typingTimer = setTimeout(() => this.stopTyping(conversationId), 1200);
-  }
-
-  onMessageInputFocus(): void {
-    this.composerFocused.set(true);
-    this.composerActionsExpanded.set(false);
-  }
-
-  onMessageInputBlur(event: FocusEvent): void {
-    const relatedTarget = event.relatedTarget;
-    if (relatedTarget instanceof Element && relatedTarget.closest('.composer')) {
-      return;
-    }
-
-    this.composerFocused.set(false);
-    this.composerActionsExpanded.set(false);
-  }
-
-  toggleComposerActions(): void {
-    this.composerActionsExpanded.update((expanded) => !expanded);
   }
 
   private stopTyping(conversationId = this.typingConversationId): void {
@@ -728,10 +600,7 @@ export class App {
   }
 
   isMessageMetaExpanded(messageId: number): boolean {
-    return (
-      this.messageMetaOverrides().get(messageId) ??
-      this.latestSentMessageId() === messageId
-    );
+    return this.messageMetaOverrides().get(messageId) ?? this.latestSentMessageId() === messageId;
   }
 
   toggleMessageMeta(messageId: number, event: Event): void {
@@ -1660,6 +1529,41 @@ export class App {
     );
   }
 
+  messageSenderProfile(message: ChatMessage): Profile | null {
+    const conversation = this.selectedConversation();
+    const participants =
+      conversation?.participants ?? (conversation?.friend ? [conversation.friend] : []);
+    return (
+      participants.find(
+        (participant) =>
+          participant.username.toLowerCase() === message.senderUsername.toLowerCase(),
+      ) ?? null
+    );
+  }
+
+  messageSenderDisplayName(message: ChatMessage): string {
+    return this.messageSenderProfile(message)?.displayName ?? message.senderUsername;
+  }
+
+  isFirstMessageInSenderRun(message: ChatMessage): boolean {
+    const messages = this.visibleMessages();
+    const index = messages.findIndex((candidate) => candidate.id === message.id);
+    return (
+      index <= 0 ||
+      messages[index - 1].senderUsername.toLowerCase() !== message.senderUsername.toLowerCase()
+    );
+  }
+
+  isLastMessageInSenderRun(message: ChatMessage): boolean {
+    const messages = this.visibleMessages();
+    const index = messages.findIndex((candidate) => candidate.id === message.id);
+    return (
+      index === -1 ||
+      index === messages.length - 1 ||
+      messages[index + 1].senderUsername.toLowerCase() !== message.senderUsername.toLowerCase()
+    );
+  }
+
   groupParticipantsLabel(conversation: Conversation): string {
     return (
       conversation.participants?.map((participant) => participant.displayName).join(', ') ?? ''
@@ -1692,7 +1596,6 @@ export class App {
     this.messageMetaOverrides.set(new Map());
     this.shouldStickToMessageBottom = true;
     this.messageHistoryRequestId++;
-    this.emojiPickerOpen.set(false);
     this.reactionPickerMessageId.set(null);
     this.realtime.messages.set([]);
     this.hasOlderMessages.set(false);
@@ -1948,29 +1851,7 @@ export class App {
     }
   }
 
-  toggleEmojiPicker(): void {
-    this.emojiPickerOpen.update((open) => {
-      if (!open) {
-        this.reactionPickerMessageId.set(null);
-      }
-      return !open;
-    });
-  }
-
-  insertEmoji(emoji: string): void {
-    const control = this.messageForm.controls.content;
-    const input = this.messageInput()?.nativeElement;
-    const start = input?.selectionStart ?? control.value.length;
-    const end = input?.selectionEnd ?? start;
-    control.setValue(`${control.value.slice(0, start)}${emoji}${control.value.slice(end)}`);
-    this.emojiPickerOpen.set(false);
-    input?.focus();
-    const cursor = start + emoji.length;
-    input?.setSelectionRange(cursor, cursor);
-  }
-
   toggleReactionPicker(messageId: number): void {
-    this.emojiPickerOpen.set(false);
     this.reactionPickerMessageId.update((currentId) =>
       currentId === messageId ? null : messageId,
     );
@@ -2193,36 +2074,6 @@ export class App {
       }
     } else if (notification.type === 'NEW_POST' || notification.type === 'NEW_COMMENT') {
       this.openUserProfile(notification.user);
-    }
-  }
-
-  notificationTitle(notification: AppNotification): string {
-    switch (notification.type) {
-      case 'NEW_USER_JOINED':
-        return 'Nowy użytkownik';
-      case 'FRIEND_REQUEST':
-        return 'Zaproszenie do znajomych';
-      case 'NEW_MESSAGE':
-        return 'Nowa wiadomość';
-      case 'NEW_POST':
-        return 'Nowy wpis';
-      case 'NEW_COMMENT':
-        return 'Nowy komentarz';
-    }
-  }
-
-  notificationSummary(notification: AppNotification): string {
-    switch (notification.type) {
-      case 'NEW_USER_JOINED':
-        return `${notification.user.displayName} dołączył do Bebooka.`;
-      case 'FRIEND_REQUEST':
-        return `${notification.user.displayName} zaprasza Cię do znajomych.`;
-      case 'NEW_MESSAGE':
-        return `${notification.user.displayName}: ${notification.messagePreview ?? 'wysłał wiadomość.'}`;
-      case 'NEW_POST':
-        return `${notification.user.displayName} opublikował(a) nowy wpis.`;
-      case 'NEW_COMMENT':
-        return `${notification.user.displayName} dodał(a) komentarz.`;
     }
   }
 
@@ -2705,7 +2556,9 @@ export class App {
   private fail(error: unknown): void {
     this.busy.set(false);
     if (error instanceof TimeoutError) {
-      this.errorMessage.set('Serwer nie odpowiedział na czas. Sprawdź połączenie i spróbuj ponownie.');
+      this.errorMessage.set(
+        'Serwer nie odpowiedział na czas. Sprawdź połączenie i spróbuj ponownie.',
+      );
       return;
     }
     if (error instanceof HttpErrorResponse) {
@@ -2754,7 +2607,7 @@ export class App {
     const conversationId = this.selectedConversation()?.id;
     const scrollToBottom = () => {
       if (
-        this.messageList()?.nativeElement !== messageList ||
+        this.chatScreen()?.messageListElement() !== messageList ||
         this.selectedConversation()?.id !== conversationId ||
         !this.shouldStickToMessageBottom
       ) {

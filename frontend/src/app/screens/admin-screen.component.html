@@ -1,0 +1,105 @@
+<section class="admin-page" animate.enter="tab-enter">
+  <header class="section-heading">
+    <p class="eyebrow">Moderacja</p>
+    <h1>Panel administratora</h1>
+    <p class="muted">Przeglądaj użytkowników i moderuj wpisy.</p>
+  </header>
+
+  <div class="admin-tabs" role="group" aria-label="Sekcje panelu administratora">
+    <button
+      mat-stroked-button
+      type="button"
+      [class.active]="app().adminTab() === 'users'"
+      (click)="app().adminTab.set('users')"
+    >
+      Użytkownicy ({{ app().adminUsers().length }})
+    </button>
+    <button
+      mat-stroked-button
+      type="button"
+      [class.active]="app().adminTab() === 'posts'"
+      (click)="app().adminTab.set('posts')"
+    >
+      Wpisy ({{ app().adminPosts().length }})
+    </button>
+  </div>
+
+  @if (app().adminLoading()) {
+    <mat-card class="content-card admin-empty" role="status">Wczytuję dane…</mat-card>
+  } @else if (app().adminTab() === 'users') {
+    <mat-card class="content-card admin-list">
+      <h2>Wszyscy użytkownicy</h2>
+      @for (user of app().adminUsers(); track user.id; let index = $index) {
+        <article
+          class="admin-row"
+          animate.enter="list-item-enter"
+          [style.animation-delay.ms]="app().staggerDelay(index)"
+        >
+          <div class="admin-user-copy">
+            <strong>{{ user.displayName }}</strong>
+            <span>@{{ user.username }} · ID {{ user.id }}</span>
+            <span>{{ user.createdAt | date: 'mediumDate' }}</span>
+          </div>
+          @if (user.role === 'ADMIN') {
+            <span class="admin-role-badge">Administrator</span>
+          } @else {
+            <button
+              mat-button
+              type="button"
+              class="admin-delete-button"
+              [disabled]="app().adminMutationPending()"
+              (click)="app().deleteAdminUser(user)"
+            >
+              Usuń konto
+            </button>
+          }
+        </article>
+      } @empty {
+        <p class="muted admin-empty">Brak użytkowników.</p>
+      }
+    </mat-card>
+  } @else {
+    <section class="admin-post-list" aria-label="Wszystkie wpisy">
+      @for (post of app().adminPosts(); track post.id; let index = $index) {
+        <article
+          class="post-card admin-post-card"
+          animate.enter="list-item-enter"
+          [style.animation-delay.ms]="app().staggerDelay(index)"
+        >
+          <header class="post-header">
+            <div class="admin-post-author">
+              <strong>{{ post.author.displayName }}</strong>
+              <span class="muted">@{{ post.author.username }}</span>
+            </div>
+            <div class="post-meta">
+              <time [attr.datetime]="post.createdAt">{{ post.createdAt | date: 'medium' }}</time>
+              <button
+                mat-button
+                type="button"
+                class="admin-delete-button"
+                [disabled]="app().adminMutationPending()"
+                (click)="app().deleteAdminPost(post)"
+              >
+                Usuń wpis
+              </button>
+            </div>
+          </header>
+          @if (post.content) {
+            <p class="post-content">{{ post.content }}</p>
+          }
+          @if (post.imageUrl) {
+            <img
+              class="post-image"
+              [src]="post.imageUrl"
+              [alt]="'Zdjęcie dodane przez ' + post.author.displayName"
+            />
+          }
+        </article>
+      } @empty {
+        <mat-card class="content-card admin-empty">
+          <p class="muted">Brak wpisów do moderacji.</p>
+        </mat-card>
+      }
+    </section>
+  }
+</section>

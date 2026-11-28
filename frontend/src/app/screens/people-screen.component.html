@@ -1,0 +1,170 @@
+<section class="people-page" animate.enter="tab-enter">
+  <header class="section-heading">
+    <p class="eyebrow">Ludzie, których znasz</p>
+    <h1>Znajomi</h1>
+    <p class="muted">Wyszukaj osoby, wyślij zaproszenie i zacznij rozmowę.</p>
+  </header>
+  <div class="people-grid">
+    <mat-card class="content-card suggestions-card">
+      <h2>
+        Proponowani znajomi <span class="count">{{ app().suggestions().length }}</span>
+      </h2>
+      <p class="muted suggestions-intro">
+        Najnowsze konta w Bebooku — wybierz osobę i wyślij zaproszenie.
+      </p>
+      <div class="people-list">
+        @for (person of app().suggestions(); track person.id; let index = $index) {
+          <div
+            class="person-row"
+            animate.enter="list-item-enter"
+            [style.animation-delay.ms]="app().staggerDelay(index)"
+          >
+            <app-profile-avatar [displayName]="person.displayName" [photoUrl]="person.photoUrl" />
+            <div class="person-copy">
+              <strong>{{ person.displayName }}</strong>
+              <span>@{{ person.username }}</span>
+              <span class="presence-copy">
+                {{ app().profilePresenceLabel(person) }}
+                @if (person.online && person.customStatus) {
+                  · {{ person.customStatus }}
+                }
+              </span>
+            </div>
+            <button mat-stroked-button type="button" (click)="app().invite(person)">Dodaj</button>
+          </div>
+        } @empty {
+          <p class="muted empty-copy">Na razie nie ma nowych osób do pokazania. Wróć tu później.</p>
+        }
+      </div>
+    </mat-card>
+
+    <mat-card class="content-card">
+      <h2>Dodaj znajomego</h2>
+      <form [formGroup]="app().searchForm" (ngSubmit)="app().searchUsers()" class="search-row">
+        <mat-form-field appearance="outline">
+          <mat-label>Nazwa lub imię</mat-label>
+          <input matInput formControlName="query" />
+        </mat-form-field>
+        <button mat-flat-button color="primary" type="submit">Szukaj</button>
+      </form>
+      <div class="people-list">
+        @for (person of app().searchResults(); track person.id; let index = $index) {
+          <div
+            class="person-row"
+            animate.enter="list-item-enter"
+            [style.animation-delay.ms]="app().staggerDelay(index)"
+          >
+            <app-profile-avatar [displayName]="person.displayName" [photoUrl]="person.photoUrl" />
+            <div class="person-copy">
+              <strong>{{ person.displayName }}</strong>
+              <span>@{{ person.username }}</span>
+              <span class="presence-copy">
+                {{ app().profilePresenceLabel(person) }}
+                @if (person.online && person.customStatus) {
+                  · {{ person.customStatus }}
+                }
+              </span>
+            </div>
+            <button mat-stroked-button type="button" (click)="app().invite(person)">Dodaj</button>
+          </div>
+        } @empty {
+          <p class="muted empty-copy">Wpisz nazwę, aby znaleźć znajomych.</p>
+        }
+      </div>
+    </mat-card>
+
+    <mat-card class="content-card">
+      <h2>Zaproszenia</h2>
+      <div class="people-list">
+        @for (request of app().requests(); track request.id; let index = $index) {
+          <div
+            class="person-row"
+            animate.enter="list-item-enter"
+            [style.animation-delay.ms]="app().staggerDelay(index)"
+          >
+            <app-profile-avatar
+              [displayName]="request.user.displayName"
+              [photoUrl]="request.user.photoUrl"
+            />
+            <div class="person-copy">
+              <strong>{{ request.user.displayName }}</strong>
+              <span>{{
+                request.direction === 'INCOMING'
+                  ? 'Chce Cię dodać do znajomych'
+                  : 'Wysłano zaproszenie'
+              }}</span>
+              <span class="presence-copy">
+                {{ app().profilePresenceLabel(request.user) }}
+                @if (request.user.online && request.user.customStatus) {
+                  · {{ request.user.customStatus }}
+                }
+              </span>
+            </div>
+            @if (request.direction === 'INCOMING') {
+              <button
+                mat-flat-button
+                color="primary"
+                type="button"
+                (click)="app().respond(request, true)"
+              >
+                Akceptuj
+              </button>
+              <button mat-button type="button" (click)="app().respond(request, false)">
+                Odrzuć
+              </button>
+            }
+          </div>
+        } @empty {
+          <p class="muted empty-copy">Nie masz oczekujących zaproszeń.</p>
+        }
+      </div>
+    </mat-card>
+
+    <mat-card class="content-card friends-card">
+      <h2>
+        Twoi znajomi <span class="count">{{ app().friends().length }}</span>
+      </h2>
+      <div class="people-list">
+        @for (friend of app().sortedFriends(); track friend.id; let index = $index) {
+          <div
+            class="person-row"
+            animate.enter="list-item-enter"
+            [style.animation-delay.ms]="app().staggerDelay(index)"
+          >
+            <button
+              type="button"
+              class="person-profile-link"
+              [attr.aria-label]="'Otwórz profil: ' + friend.displayName"
+              (click)="app().openUserProfile(friend)"
+            >
+              <app-profile-avatar [displayName]="friend.displayName" [photoUrl]="friend.photoUrl" />
+              <span class="person-copy">
+                <strong>{{ friend.displayName }}</strong>
+                <span>@{{ friend.username }}</span>
+                <span class="presence-copy" [class.presence-offline]="!friend.online">
+                  <span
+                    class="presence-dot"
+                    [class.online]="friend.online"
+                    [class.available]="friend.online && friend.availability === 'AVAILABLE'"
+                    [class.busy]="friend.online && friend.availability === 'BUSY'"
+                    [class.away]="friend.online && friend.availability === 'AFK'"
+                    aria-hidden="true"
+                  ></span>
+                  {{ app().profilePresenceLabel(friend) }}
+                  @if (friend.online && friend.customStatus) {
+                    · {{ friend.customStatus }}
+                  }
+                </span>
+              </span>
+            </button>
+            <button mat-stroked-button type="button" (click)="app().openConversation(friend)">
+              Napisz
+            </button>
+          </div>
+        } @empty {
+          <p class="muted empty-copy">Gdy zaakceptujesz zaproszenie, znajomi pojawią się tutaj.</p>
+        }
+      </div>
+    </mat-card>
+  </div>
+</section>

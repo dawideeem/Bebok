@@ -1,0 +1,190 @@
+<section
+  class="chat-layout"
+  [class.mobile-conversation-list-open]="
+    app().mobileConversationListOpen() || !app().selectedConversation()
+  "
+  aria-label="Wiadomości"
+  animate.enter="tab-enter"
+>
+  <app-conversation-list [app]="app()" />
+
+  <section class="chat-panel" aria-label="Wybrana rozmowa">
+    @if (app().selectedConversation(); as conversation) {
+      <header class="chat-header">
+        <button
+          class="mobile-chat-back"
+          type="button"
+          aria-label="Wróć do listy rozmów"
+          title="Wróć do listy rozmów"
+          (click)="app().showConversationList()"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6M9 12h11" />
+          </svg>
+        </button>
+        @if (conversation.group) {
+          <app-profile-avatar
+            [displayName]="app().conversationTitle(conversation)"
+            [photoUrl]="null"
+          />
+        } @else if (conversation.friend; as friend) {
+          <button
+            class="chat-avatar-link"
+            type="button"
+            [attr.aria-label]="'Otwórz profil: ' + friend.displayName"
+            (click)="app().openUserProfile(friend)"
+          >
+            <app-profile-avatar [displayName]="friend.displayName" [photoUrl]="friend.photoUrl" />
+          </button>
+        }
+        <div class="chat-header-copy">
+          @if (conversation.group) {
+            <div class="chat-name-row">
+              <h2>{{ app().conversationTitle(conversation) }}</h2>
+              <span class="presence-label">
+                {{ conversation.participants?.length ?? 0 }} uczestników
+              </span>
+            </div>
+            <p class="group-participants">{{ app().groupParticipantsLabel(conversation) }}</p>
+          } @else if (conversation.friend; as friend) {
+            <div class="chat-name-row">
+              <h2>
+                <button
+                  class="chat-profile-link"
+                  type="button"
+                  (click)="app().openUserProfile(friend)"
+                >
+                  {{ friend.displayName }}
+                </button>
+              </h2>
+              <span class="presence-label" [class.presence-offline]="!friend.online">
+                <span
+                  class="presence-dot"
+                  [class.online]="friend.online"
+                  [class.available]="friend.online && friend.availability === 'AVAILABLE'"
+                  [class.busy]="friend.online && friend.availability === 'BUSY'"
+                  [class.away]="friend.online && friend.availability === 'AFK'"
+                ></span>
+                {{ app().profilePresenceLabel(friend) }}
+              </span>
+            </div>
+            @if (friend.online && friend.customStatus) {
+              <p class="friend-status-message">
+                <span aria-hidden="true">💬</span>
+                {{ friend.customStatus }}
+              </p>
+            }
+          }
+          @if (app().realtimeError()) {
+            <p class="connection-error" role="status">{{ app().realtimeError() }}</p>
+          }
+        </div>
+      </header>
+      <div
+        class="message-list"
+        #messageList
+        aria-live="polite"
+        aria-relevant="additions"
+        (scroll)="app().onMessageListScroll()"
+      >
+        @if (app().hasOlderMessages() || app().loadingOlderMessages()) {
+          <p class="older-messages-status" role="status">
+            {{
+              app().loadingOlderMessages()
+                ? 'Wczytywanie starszych wiadomości…'
+                : 'Przewiń do góry, aby wczytać starsze wiadomości'
+            }}
+          </p>
+        }
+        @for (message of app().visibleMessages(); track message.id) {
+          <app-chat-message
+            [message]="message"
+            [currentUsername]="app().auth.currentUser()?.username ?? ''"
+            [sender]="app().messageSenderProfile(message)"
+            [senderDisplayName]="app().messageSenderDisplayName(message)"
+            [group]="!!app().selectedConversation()?.group"
+            [mine]="message.senderUsername === app().auth.currentUser()?.username"
+            [firstInRun]="app().isFirstMessageInSenderRun(message)"
+            [lastInRun]="app().isLastMessageInSenderRun(message)"
+            [expanded]="app().isMessageMetaExpanded(message.id)"
+            [showActions]="
+              message.id === app().latestIncomingMessageId() ||
+              app().isMessageMetaExpanded(message.id)
+            "
+            [statusLabel]="app().messageStatusLabel(message)"
+            [currentUserReacted]="app().hasCurrentUserReacted(message)"
+            [reactionPending]="app().pendingReactionMessageIds().has(message.id)"
+            [pickerOpen]="app().reactionPickerMessageId() === message.id"
+            (profileOpened)="app().openUserProfile($event)"
+            (metaToggled)="app().toggleMessageMeta(message.id, $event)"
+            (contentLoaded)="app().onMessageContentLoaded()"
+            (pickerToggled)="app().toggleReactionPicker(message.id)"
+            (pickerClosed)="app().reactionPickerMessageId.set(null)"
+            (reactionToggled)="app().toggleMessageReaction(message.id, $event)"
+          />
+        } @empty {
+          <div class="empty-state message-empty">
+            <span class="empty-illustration" aria-hidden="true">✦</span>
+            <p>
+              {{
+                conversation.group
+                  ? 'Rozpocznij rozmowę grupową.'
+                  : 'Powiedz cześć ' + (conversation.friend?.displayName ?? '') + '.'
+              }}
+            </p>
+          </div>
+        }
+      </div>
+      @if (app().friendTyping()) {
+        <div class="typing-indicator" role="status" aria-live="polite">
+          <span class="typing-dots" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+          </span>
+          {{ app().typingParticipantsLabel() }}
+        </div>
+      }
+      <app-chat-composer
+        [form]="app().messageForm"
+        [conversationId]="conversation.id"
+        [connected]="app().realtime.connectionState() === 'connected'"
+        [sendingImage]="app().sendingImage()"
+        [recordingVoice]="app().recordingVoice()"
+        [recordingDuration]="app().voiceRecordingDuration()"
+        [sendingVoice]="app().sendingVoice()"
+        (submitRequested)="app().sendMessage()"
+        (contentInput)="app().onMessageInput()"
+        (imageSelected)="app().sendChatImage($event)"
+        (voiceStarted)="app().startVoiceRecording()"
+        (voiceStopped)="app().stopVoiceRecording()"
+        (voiceCancelled)="app().cancelVoiceRecording()"
+        (emojiPickerOpened)="app().reactionPickerMessageId.set(null)"
+      />
+    } @else {
+      <div class="empty-state chat-welcome">
+        <span class="empty-illustration" aria-hidden="true">✦</span>
+        <h2>Rozmowy, które są blisko</h2>
+        <p>Wybierz rozmowę albo zacznij czat z jednym ze znajomych.</p>
+        @if (app().friends().length) {
+          <div class="quick-friends">
+            @for (friend of app().friends(); track friend.id) {
+              <button mat-stroked-button type="button" (click)="app().openConversation(friend)">
+                {{ friend.displayName }}
+              </button>
+            }
+          </div>
+        } @else {
+          <button
+            mat-flat-button
+            color="primary"
+            type="button"
+            (click)="app().activePanel.set('people')"
+          >
+            Poznaj znajomych
+          </button>
+        }
+      </div>
+    }
+  </section>
+</section>
