@@ -178,18 +178,18 @@ public class GroupSettingsService {
         if (exists) {
             throw new IllegalArgumentException("Masz już aktywną propozycję tego typu");
         }
+    }
 
-        private void ensureNoPendingProposal(
-                Conversation conversation, UserAccount user, GroupChangeProposal.Type type, Long targetUserId) {
-            var exists = proposals.findByConversationAndStatusOrderByCreatedAtDesc(
-                            conversation, GroupChangeProposal.Status.PENDING).stream()
-                    .anyMatch(proposal -> proposal.getType() == type
-                            && proposal.getProposer().getId().equals(user.getId())
-                            && proposal.getTargetUser() != null
-                            && proposal.getTargetUser().getId().equals(targetUserId));
-            if (exists) {
-                throw new IllegalArgumentException("Masz już aktywną propozycję dla tej osoby");
-            }
+    private void ensureNoPendingProposal(
+            Conversation conversation, UserAccount user, GroupChangeProposal.Type type, Long targetUserId) {
+        var exists = proposals.findByConversationAndStatusOrderByCreatedAtDesc(
+                        conversation, GroupChangeProposal.Status.PENDING).stream()
+                .anyMatch(proposal -> proposal.getType() == type
+                        && proposal.getProposer().getId().equals(user.getId())
+                        && proposal.getTargetUser() != null
+                        && proposal.getTargetUser().getId().equals(targetUserId));
+        if (exists) {
+            throw new IllegalArgumentException("Masz już aktywną propozycję dla tej osoby");
         }
     }
 
