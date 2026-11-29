@@ -8,12 +8,15 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 @Service
 public class AuthService {
+    private static final Logger logger = LoggerFactory.getLogger(AuthService.class);
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
@@ -81,6 +84,24 @@ public class AuthService {
         validateBcryptPasswordLength(request.newPassword());
         user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
         return users.save(user);
+    }
+
+    @Transactional
+    public void resetPasswordByAdmin(
+            UserAccount administrator, Long userId, String currentPassword, String newPassword) {
+        if (!administrator.isAdmin()) {
+            throw new IllegalArgumentException("Ta operacja jest dostępna tylko dla administratora");
+        }
+        validateCurrentPassword(administrator, currentPassword);
+        var target = users.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono użytkownika"));
+        if (target.isAdmin()) {
+            throw new IllegalArgumentException("Nie można zmienić hasła administratora w tym panelu");
+        }
+        validateBcryptPasswordLength(newPassword);
+        target.setPasswordHash(passwordEncoder.encode(newPassword));
+        users.save(target);
+        logger.info("Administrator {} reset password for user {}", administrator.getId(), target.getId());
     }
 
     private void validateCurrentPassword(UserAccount user, String currentPassword) {

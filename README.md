@@ -85,7 +85,7 @@ from `frontend` to advance the patch version in both `package.json` and the lock
 
 ## Administration
 
-When the backend starts, it promotes the existing `munio` account to administrator if no administrator has been assigned yet. If that account has not been created, register `munio` first and restart the backend; then sign in again to load the administrator role. Admin-only API endpoints enforce the role on the server. Account removal also removes that user's posts, profile photo, friendships, notifications, and chat data; an administrator cannot delete their own account or another administrator.
+When the backend starts, it promotes the existing `munio` account to administrator if no administrator has been assigned yet. If that account has not been created, register `munio` first and restart the backend; then sign in again to load the administrator role. Admin-only API endpoints enforce the role on the server. Account removal also removes that user's posts, profile photo, friendships, notifications, and chat data; an administrator cannot delete their own account or another administrator. Administrators can reset non-admin users' passwords after confirming their own password; existing user sessions remain valid until they expire. Existing passwords cannot be viewed.
 
 ## Configuration
 

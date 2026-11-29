@@ -101,6 +101,13 @@ export class SocialApiService {
     return this.http.delete<void>(`/api/admin/users/${userId}`);
   }
 
+  resetAdminUserPassword(userId: number, currentPassword: string, newPassword: string): Observable<void> {
+    return this.http.put<void>(`/api/admin/users/${userId}/password`, {
+      currentPassword,
+      newPassword,
+    });
+  }
+
   deleteAdminPost(postId: number): Observable<void> {
     return this.http.delete<void>(`/api/admin/posts/${postId}`);
   }

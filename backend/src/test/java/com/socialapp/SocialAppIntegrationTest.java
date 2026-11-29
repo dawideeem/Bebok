@@ -1081,6 +1081,48 @@ class SocialAppIntegrationTest {
     }
 
     @Test
+    void administratorCanResetUserPasswordOnlyWithTheirOwnPassword() throws Exception {
+        var administrator = register("reset_admin");
+        var user = register("reset_user");
+        var otherAdmin = register("reset_other_admin");
+        var adminAccount = users.findByUsernameIgnoreCase("reset_admin").orElseThrow();
+        adminAccount.setRole(UserRole.ADMIN);
+        users.save(adminAccount);
+        var otherAdminAccount = users.findByUsernameIgnoreCase("reset_other_admin").orElseThrow();
+        otherAdminAccount.setRole(UserRole.ADMIN);
+        users.save(otherAdminAccount);
+        var target = users.findByUsernameIgnoreCase("reset_user").orElseThrow();
+        var path = "/api/admin/users/" + target.getId() + "/password";
+        var body = objectMapper.createObjectNode()
+                .put("currentPassword", "password123")
+                .put("newPassword", "newpassword123");
+
+        mockMutation(HttpMethod.PUT, path, user, body.toString())
+                .andExpect(status().isForbidden());
+        var wrongPassword = body.deepCopy().put("currentPassword", "wrongpassword");
+        mockMutation(HttpMethod.PUT, path, administrator, wrongPassword.toString())
+                .andExpect(status().isBadRequest());
+        var oversized = body.deepCopy().put("newPassword", "😀".repeat(19));
+        mockMutation(HttpMethod.PUT, path, administrator, oversized.toString())
+                .andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.PUT, "/api/admin/users/" + otherAdminAccount.getId() + "/password",
+                administrator, body.toString()).andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.PUT, path, administrator, body.toString())
+                .andExpect(status().isNoContent());
+
+        var login = objectMapper.createObjectNode()
+                .put("username", "reset_user")
+                .put("password", "password123");
+        mockMutation(HttpMethod.POST, "/api/auth/login", null, login.toString())
+                .andExpect(status().isUnauthorized());
+        login.put("password", "newpassword123");
+        mockMutation(HttpMethod.POST, "/api/auth/login", null, login.toString())
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(user)))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void munioCanModeratePostsAndDeleteUsersButUsersCannotAccessAdminEndpoints() throws Exception {
         var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         var admin = register("munio");
@@ -1204,6 +1246,26 @@ class SocialAppIntegrationTest {
         assertEquals(0, read(remainingFriends).size());
         mockMutation(HttpMethod.DELETE, "/api/admin/users/" + adminId, admin, "{}")
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void missingUploadedPhotoReturnsBadRequestInsteadOfAuthenticationError() throws Exception {
+        var user = register("missingphoto");
+        var response = mockMultipartMutation(
+                HttpMethod.PUT, "/api/profile/photo", user, Map.of())
+                .andExpect(status().isBadRequest())
+                .andReturn();
+
+        assertEquals("Nie otrzymano pliku. Wybierz go ponownie i spróbuj jeszcze raz.",
+                read(response).get("message").asText());
+        var chatResponse = mockMultipartMutation(
+                HttpMethod.POST, "/api/chats/1/messages/image", user, Map.of())
+                .andExpect(status().isBadRequest())
+                .andReturn();
+        assertEquals("Nie otrzymano pliku. Wybierz go ponownie i spróbuj jeszcze raz.",
+                read(chatResponse).get("message").asText());
+        mockMvc.perform(get("/api/auth/me").cookie(sessionCookie(user)))
+                .andExpect(status().isOk());
     }
 
     @Test

@@ -50,6 +50,7 @@ describe('App', () => {
       getAdminUsers: () => of([]),
       getAdminPosts: () => of([]),
       deleteAdminUser: () => of(undefined),
+      resetAdminUserPassword: () => of(undefined),
       deleteAdminPost: () => of(undefined),
       createPost: () => of({}),
       updatePost: () => of({}),
@@ -110,6 +111,49 @@ describe('App', () => {
         { provide: PushNotificationService, useValue: pushNotifications },
       ],
     }).compileComponents();
+  });
+
+  it('resets a user password from the administrator panel and clears the form', async () => {
+    const adminProfile: Profile = {
+      id: 8, username: 'admin', displayName: 'Admin', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z', admin: true,
+    };
+    const target: AdminUser = {
+      id: 9, username: 'user', displayName: 'User', role: 'USER', createdAt: adminProfile.createdAt,
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(adminProfile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(adminProfile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(adminProfile));
+    vi.spyOn(api, 'getAdminUsers').mockReturnValue(of([target]));
+    const reset = vi.spyOn(api, 'resetAdminUserPassword').mockReturnValue(of(undefined));
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const component = fixture.componentInstance;
+    component.setActivePanel('admin');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const button = Array.from(fixture.nativeElement.querySelectorAll('.admin-row button') as NodeListOf<HTMLButtonElement>)
+      .find((element) => element.textContent?.includes('Zmień hasło'));
+    expect(button).toBeTruthy();
+    button!.click();
+    fixture.detectChanges();
+    component.adminPasswordForm.setValue({
+      currentPassword: 'admin-password',
+      newPassword: 'new-password',
+      confirmation: 'new-password',
+    });
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('.admin-password-form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(reset).toHaveBeenCalledWith(9, 'admin-password', 'new-password');
+    expect(component.adminPasswordTarget()).toBeNull();
+    expect(component.adminPasswordForm.getRawValue()).toEqual({
+      currentPassword: '', newPassword: '', confirmation: '',
+    });
   });
 
   it('renders the Bebook sign-in screen', async () => {

@@ -74,6 +74,31 @@
   color: var(--bebok-danger);
 }
 
+.admin-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.admin-password-form {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.75rem;
+  background: var(--bebok-surface-soft);
+}
+
+.admin-password-form h3,
+.admin-password-form p {
+  margin: 0;
+}
+
+.admin-password-error {
+  color: var(--bebok-danger);
+  font-size: 0.8rem;
+}
+
 .admin-post-list {
   display: grid;
   gap: 0.75rem;

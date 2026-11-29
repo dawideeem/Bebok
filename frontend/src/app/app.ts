@@ -145,6 +145,7 @@ export class App {
   readonly adminPosts = signal<SocialPost[]>([]);
   readonly adminLoading = signal(false);
   readonly adminMutationPending = signal(false);
+  readonly adminPasswordTarget = signal<AdminUser | null>(null);
   readonly adminTab = signal<AdminTab>('users');
   readonly notificationSoundEnabled = signal(true);
   readonly friends = signal<Profile[]>([]);
@@ -317,6 +318,14 @@ export class App {
     currentPassword: ['', [Validators.required, Validators.maxLength(72)]],
   });
   readonly passwordForm = this.formBuilder.nonNullable.group(
+    {
+      currentPassword: ['', [Validators.required, Validators.maxLength(72)]],
+      newPassword: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(72)]],
+      confirmation: ['', [Validators.required, Validators.maxLength(72)]],
+    },
+    { validators: matchingPasswords },
+  );
+  readonly adminPasswordForm = this.formBuilder.nonNullable.group(
     {
       currentPassword: ['', [Validators.required, Validators.maxLength(72)]],
       newPassword: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(72)]],
@@ -1432,6 +1441,41 @@ export class App {
     this.adminPosts.update(adjustCount);
   }
 
+  openAdminPasswordReset(user: AdminUser): void {
+    if (user.role === 'ADMIN' || this.adminMutationPending()) {
+      return;
+    }
+    this.adminPasswordForm.reset();
+    this.adminPasswordTarget.set(user);
+  }
+
+  closeAdminPasswordReset(): void {
+    this.adminPasswordForm.reset();
+    this.adminPasswordTarget.set(null);
+  }
+
+  resetAdminUserPassword(): void {
+    const user = this.adminPasswordTarget();
+    if (!user || user.role === 'ADMIN' || this.adminPasswordForm.invalid || this.adminMutationPending()) {
+      this.adminPasswordForm.markAllAsTouched();
+      return;
+    }
+    const { currentPassword, newPassword } = this.adminPasswordForm.getRawValue();
+    this.adminMutationPending.set(true);
+    this.api.resetAdminUserPassword(user.id, currentPassword, newPassword).subscribe({
+      next: () => {
+        this.adminMutationPending.set(false);
+        this.closeAdminPasswordReset();
+        this.successMessage.set(`Hasło użytkownika @${user.username} zostało zmienione.`);
+      },
+      error: (error: unknown) => {
+        this.adminMutationPending.set(false);
+        this.adminPasswordForm.controls.currentPassword.reset();
+        this.fail(error);
+      },
+    });
+  }
+
   deleteAdminPost(post: SocialPost): void {
     if (
       !this.document.defaultView?.confirm(
@@ -2222,6 +2266,9 @@ export class App {
   }
 
   setActivePanel(panel: Panel): void {
+    if (panel !== 'admin') {
+      this.closeAdminPasswordReset();
+    }
     if (panel === 'admin' && !this.auth.currentUser()?.admin) {
       this.activePanel.set('home');
       return;
@@ -2699,6 +2746,7 @@ export class App {
   }
 
   private clearDashboard(): void {
+    this.closeAdminPasswordReset();
     this.feedRequestId++;
     if (this.feedSearchTimer) {
       clearTimeout(this.feedSearchTimer);

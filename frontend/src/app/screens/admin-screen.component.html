@@ -43,17 +43,84 @@
           @if (user.role === 'ADMIN') {
             <span class="admin-role-badge">Administrator</span>
           } @else {
-            <button
-              mat-button
-              type="button"
-              class="admin-delete-button"
-              [disabled]="app().adminMutationPending()"
-              (click)="app().deleteAdminUser(user)"
-            >
-              Usuń konto
-            </button>
+            <div class="admin-user-actions">
+              <button
+                mat-button
+                type="button"
+                [disabled]="app().adminMutationPending()"
+                (click)="app().openAdminPasswordReset(user)"
+              >
+                Zmień hasło
+              </button>
+              <button
+                mat-button
+                type="button"
+                class="admin-delete-button"
+                [disabled]="app().adminMutationPending()"
+                (click)="app().deleteAdminUser(user)"
+              >
+                Usuń konto
+              </button>
+            </div>
           }
         </article>
+        @if (app().adminPasswordTarget()?.id === user.id) {
+          <form
+            class="admin-password-form"
+            [formGroup]="app().adminPasswordForm"
+            (ngSubmit)="app().resetAdminUserPassword()"
+          >
+            <h3>Zmiana hasła @{{ user.username }}</h3>
+            <p class="muted">
+              Potwierdź zmianę swoim hasłem administratora. Aktywne sesje użytkownika nie zostaną wylogowane.
+            </p>
+            <mat-form-field appearance="outline">
+              <mat-label>Twoje hasło administratora</mat-label>
+              <input matInput type="password" formControlName="currentPassword" autocomplete="current-password" />
+              @if (app().adminPasswordForm.controls.currentPassword.hasError('required')) {
+                <mat-error>Podaj hasło administratora.</mat-error>
+              } @else if (app().adminPasswordForm.controls.currentPassword.hasError('maxlength')) {
+                <mat-error>Hasło może mieć maksymalnie 72 znaki.</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Nowe hasło użytkownika</mat-label>
+              <input matInput type="password" formControlName="newPassword" autocomplete="new-password" />
+              <mat-hint>Od 8 do 72 znaków, maksymalnie 72 bajty UTF-8</mat-hint>
+              @if (app().adminPasswordForm.controls.newPassword.hasError('required')) {
+                <mat-error>Podaj nowe hasło.</mat-error>
+              } @else if (app().adminPasswordForm.controls.newPassword.hasError('minlength')) {
+                <mat-error>Hasło musi mieć co najmniej 8 znaków.</mat-error>
+              } @else if (app().adminPasswordForm.controls.newPassword.hasError('maxlength')) {
+                <mat-error>Hasło może mieć maksymalnie 72 znaki.</mat-error>
+              }
+            </mat-form-field>
+            <mat-form-field appearance="outline">
+              <mat-label>Powtórz nowe hasło</mat-label>
+              <input matInput type="password" formControlName="confirmation" autocomplete="new-password" />
+              @if (app().adminPasswordForm.controls.confirmation.hasError('required')) {
+                <mat-error>Powtórz nowe hasło.</mat-error>
+              }
+            </mat-form-field>
+            @if (app().adminPasswordForm.hasError('passwordMismatch') &&
+                 app().adminPasswordForm.controls.confirmation.touched) {
+              <p class="admin-password-error" role="alert">Hasła nie są jednakowe.</p>
+            }
+            <div class="admin-user-actions">
+              <button
+                mat-flat-button
+                type="submit"
+                [disabled]="app().adminMutationPending() || app().adminPasswordForm.invalid"
+              >Zapisz hasło</button>
+              <button
+                mat-button
+                type="button"
+                [disabled]="app().adminMutationPending()"
+                (click)="app().closeAdminPasswordReset()"
+              >Anuluj</button>
+            </div>
+          </form>
+        }
       } @empty {
         <p class="muted admin-empty">Brak użytkowników.</p>
       }
