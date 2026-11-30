@@ -93,6 +93,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                     if (!"/user/queue/messages".equals(destination)
                             && !"/user/queue/errors".equals(destination)
                             && !"/user/queue/notifications".equals(destination)
+                            && !"/user/queue/notification-removals".equals(destination)
                             && !"/user/queue/typing".equals(destination)
                             && !"/user/queue/presence".equals(destination)
                             && !"/user/queue/group-settings".equals(destination)) {

@@ -174,7 +174,7 @@ public class ChatService {
         var message = messages.save(new ChatMessage(
                 conversation, sender, content, null, null, anonymous, scratchCovered));
         if (!anonymous) {
-            notifyParticipants(conversation, sender, content);
+            notifyParticipants(conversation, sender, message.getId(), content);
         }
         return MessageView.from(message, List.of());
     }
@@ -203,7 +203,7 @@ public class ChatService {
                 conversation, sender, messageContent, imagePath, null, anonymous, scratchCovered));
         if (!anonymous) {
             notifyParticipants(
-                    conversation, sender, messageContent.isEmpty() ? "📷 Zdjęcie" : messageContent);
+                    conversation, sender, message.getId(), messageContent.isEmpty() ? "📷 Zdjęcie" : messageContent);
         }
         return MessageView.from(message, List.of());
     }
@@ -215,7 +215,7 @@ public class ChatService {
         ensureConversationFriends(conversation, sender);
         var audioPath = audio.store(audioFile);
         var message = messages.save(new ChatMessage(conversation, sender, "", null, audioPath));
-        notifyParticipants(conversation, sender, "🎤 Głosówka");
+        notifyParticipants(conversation, sender, message.getId(), "🎤 Głosówka");
         return MessageView.from(message, List.of());
     }
 
@@ -337,11 +337,16 @@ public class ChatService {
         var conversation = requireConversation(conversationId, reader);
         ensureConversationFriends(conversation, reader);
         if (conversation.isGroup()) {
-            return markGroupMessagesDisplayed(conversation, reader);
+            var displayed = markGroupMessagesDisplayed(conversation, reader);
+            notifications.removeDisplayedMessageNotifications(
+                    reader, conversationId, displayed.stream().map(MessageView::id).toList());
+            return displayed;
         }
 
         var unreadMessages = messages.findByConversationAndSenderNotAndDisplayedAtIsNullOrderBySentAtAsc(
                 conversation, reader);
+        notifications.removeDisplayedMessageNotifications(
+                reader, conversationId, unreadMessages.stream().map(ChatMessage::getId).toList());
         if (unreadMessages.isEmpty()) {
             return List.of();
         }
@@ -440,13 +445,13 @@ public class ChatService {
         }
     }
 
-    private void notifyParticipants(Conversation conversation, UserAccount sender, String content) {
+    private void notifyParticipants(Conversation conversation, UserAccount sender, Long messageId, String content) {
         conversation.getParticipants().stream()
                 .filter(participant -> !participant.getId().equals(sender.getId()))
                 .filter(participant -> !presence.isViewingConversation(
                         participant.getUsername(), conversation.getId()))
                 .forEach(participant -> notifications.notifyNewMessage(
-                        sender, participant, conversation.getId(), content));
+                        sender, participant, conversation.getId(), messageId, content));
     }
 
     private List<MessageReactionView> reactionViews(List<ChatMessageReaction> reactions) {

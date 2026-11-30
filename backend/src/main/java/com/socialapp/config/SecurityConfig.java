@@ -45,6 +45,7 @@ public class SecurityConfig {
                         .ignoringRequestMatchers("/ws/**"))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
+                        .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers("/api/auth/register", "/api/auth/login", "/api/auth/logout", "/api/auth/csrf",
                                 "/actuator/health", "/ws/**").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")

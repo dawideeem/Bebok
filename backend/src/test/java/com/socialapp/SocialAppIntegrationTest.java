@@ -13,6 +13,7 @@ import com.socialapp.chat.Conversation;
 import com.socialapp.chat.ConversationRepository;
 import com.socialapp.chat.SendMessageRequest;
 import com.socialapp.notifications.PushSubscriptionRepository;
+import com.socialapp.notifications.UserNotification;
 import com.socialapp.post.PostCommentLikeRepository;
 import com.socialapp.post.PostCommentRepository;
 import com.socialapp.post.PostLikeRepository;
@@ -20,6 +21,8 @@ import com.socialapp.user.UserRepository;
 import com.socialapp.user.UserRole;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -106,6 +109,18 @@ class SocialAppIntegrationTest {
     private EntityManager entityManager;
 
     @Test
+    void allowsErrorDispatchWithoutExposingErrorEndpoint() throws Exception {
+        mockMvc.perform(get("/error")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/error")
+                        .with(request -> {
+                            request.setDispatcherType(DispatcherType.ERROR);
+                            return request;
+                        })
+                        .requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500))
+                .andExpect(status().isInternalServerError());
+    }
+
+    @Test
     void registersProfilesFriendsAndFriendOnlyConversations() throws Exception {
         var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         var alice = register("alice_" + suffix);
@@ -145,6 +160,10 @@ class SocialAppIntegrationTest {
         mockMutation(HttpMethod.PATCH, "/api/profile/status", alice, tooLongStatus.toString())
                 .andExpect(status().isBadRequest());
 
+        var aliceId = users.findByUsernameIgnoreCase("alice_" + suffix).orElseThrow().getId();
+        var bobId = users.findByUsernameIgnoreCase("bob_" + suffix).orElseThrow().getId();
+        mockMutation(HttpMethod.PUT, "/api/users/" + bobId + "/follow", alice, "{}")
+                .andExpect(status().isOk());
         var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/BOB_" + suffix, alice, "{}")
                 .andExpect(status().isOk())
                 .andReturn();
@@ -161,6 +180,18 @@ class SocialAppIntegrationTest {
 
         mockMutation(HttpMethod.POST, "/api/friend-requests/" + requestId + "/accept", bob, "{}")
                 .andExpect(status().isOk());
+        assertTrue(read(mockMvc.perform(get("/api/users/" + bobId + "/follow").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk()).andReturn()).get("following").asBoolean());
+        assertTrue(read(mockMvc.perform(get("/api/users/" + aliceId + "/follow").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk()).andReturn()).get("following").asBoolean());
+        mockMutation(HttpMethod.DELETE, "/api/users/" + bobId + "/follow", alice, "")
+                .andExpect(status().isOk());
+        assertTrue(!read(mockMvc.perform(get("/api/users/" + bobId + "/follow").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk()).andReturn()).get("following").asBoolean());
+        assertTrue(read(mockMvc.perform(get("/api/users/" + aliceId + "/follow").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk()).andReturn()).get("following").asBoolean());
+        assertTrue(read(mockMutation(HttpMethod.PUT, "/api/users/" + bobId + "/follow", alice, "{}")
+                .andExpect(status().isOk()).andReturn()).get("following").asBoolean());
         var updatedSuggestions = mockMvc.perform(get("/api/users/suggestions").cookie(sessionCookie(alice)))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -221,7 +252,19 @@ class SocialAppIntegrationTest {
         assertTrue(read(secondGroup).get("id").asLong() != conversationId);
 
         var aliceAccount = users.findByUsernameIgnoreCase(aliceUsername).orElseThrow();
-        chats.send(new SendMessageRequest(conversationId, "Cześć wszystkim!"), aliceAccount);
+        var bobAccount = users.findByUsernameIgnoreCase(bobUsername).orElseThrow();
+        var aliceMessage = chats.send(new SendMessageRequest(conversationId, "Cześć wszystkim!"), aliceAccount);
+        var legacyNotification = new UserNotification(bobAccount, aliceAccount, UserNotification.Type.NEW_MESSAGE,
+                null, conversationId, "Starsze powiadomienie");
+        var otherNotification = new UserNotification(bobAccount, aliceAccount, UserNotification.Type.CROWN_TRANSFERRED,
+                null, conversationId, "Korona");
+        entityManager.persist(legacyNotification);
+        entityManager.persist(otherNotification);
+        var beforeRead = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(StreamSupport.stream(read(beforeRead).spliterator(), false)
+                .anyMatch(item -> "NEW_MESSAGE".equals(item.get("type").asText())
+                        && item.get("messageId").asLong() == aliceMessage.id()));
         var bobHistory = mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
                         .cookie(sessionCookie(bob)))
                 .andExpect(status().isOk())
@@ -234,6 +277,20 @@ class SocialAppIntegrationTest {
         var bobReceipts = read(bobRead).get(0).get("readBy");
         assertEquals(1, bobReceipts.size());
         assertEquals(bobUsername, bobReceipts.get(0).get("username").asText());
+        var bobAfterRead = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(bob)))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(StreamSupport.stream(read(bobAfterRead).spliterator(), false)
+                .noneMatch(item -> "NEW_MESSAGE".equals(item.get("type").asText())
+                        && item.get("messageId").asLong() == aliceMessage.id()));
+        assertTrue(StreamSupport.stream(read(bobAfterRead).spliterator(), false)
+                .noneMatch(item -> item.get("id").asLong() == legacyNotification.getId()));
+        assertTrue(StreamSupport.stream(read(bobAfterRead).spliterator(), false)
+                .anyMatch(item -> item.get("id").asLong() == otherNotification.getId()));
+        var carolBeforeRead = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(carol)))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(StreamSupport.stream(read(carolBeforeRead).spliterator(), false)
+                .anyMatch(item -> "NEW_MESSAGE".equals(item.get("type").asText())
+                        && item.get("messageId").asLong() == aliceMessage.id()));
         var repeatedBobRead = mockMutation(
                 HttpMethod.POST, "/api/chats/" + conversationId + "/read", bob, "{}")
                 .andExpect(status().isOk())
@@ -252,6 +309,18 @@ class SocialAppIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         assertEquals(2, read(aliceHistory).get("messages").get(0).get("readBy").size());
+
+        var bobMessage = chats.send(new SendMessageRequest(conversationId, "Wiadomość Boba"), bobAccount);
+        var reaction = mockMutation(HttpMethod.POST,
+                "/api/chats/" + conversationId + "/messages/" + bobMessage.id() + "/reactions",
+                alice, objectMapper.createObjectNode().put("emoji", "❤️").toString())
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(bobUsername, read(reaction).get("crownHolderUsername").asText());
+        var notifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(alice)))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(StreamSupport.stream(read(notifications).spliterator(), false)
+                .anyMatch(notification -> "CROWN_TRANSFERRED".equals(notification.get("type").asText())));
 
         mockMvc.perform(get("/api/chats/" + conversationId + "/messages")
                         .cookie(sessionCookie(outsider)))

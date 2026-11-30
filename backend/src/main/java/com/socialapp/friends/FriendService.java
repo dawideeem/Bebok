@@ -5,6 +5,7 @@ import com.socialapp.user.UserAccount;
 import com.socialapp.user.UserRepository;
 import com.socialapp.user.UserPresenceService;
 import com.socialapp.notifications.UserNotificationService;
+import com.socialapp.follow.UserFollowService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,13 +19,16 @@ public class FriendService {
     private final UserRepository users;
     private final UserNotificationService notifications;
     private final UserPresenceService presence;
+    private final UserFollowService follows;
 
     public FriendService(FriendshipRepository friendships, UserRepository users,
-                         UserNotificationService notifications, UserPresenceService presence) {
+                         UserNotificationService notifications, UserPresenceService presence,
+                         UserFollowService follows) {
         this.friendships = friendships;
         this.users = users;
         this.notifications = notifications;
         this.presence = presence;
+        this.follows = follows;
     }
 
     @Transactional(readOnly = true)
@@ -112,6 +116,10 @@ public class FriendService {
         var request = friendships.findIncomingPending(requestId, currentUser)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono oczekującego zaproszenia"));
         request.setStatus(accept ? Friendship.Status.ACCEPTED : Friendship.Status.DECLINED);
+        if (accept) {
+            follows.follow(request.getRecipient().getId(), request.getRequester());
+            follows.follow(request.getRequester().getId(), request.getRecipient());
+        }
         return FriendRequestView.from(friendships.save(request), currentUser);
     }
 }

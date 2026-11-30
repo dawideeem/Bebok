@@ -200,6 +200,7 @@ export class App {
   private successNoticeTimer?: ReturnType<typeof setTimeout>;
   private profileReturnPanel: Panel = 'home';
   private followStatusRequestId = 0;
+  private readonly removedNotificationIds = new Set<number>();
   private accountSettingsLoaded = false;
   private realtimeHasConnected = false;
   readonly groupName = this.formBuilder.nonNullable.control('', [Validators.maxLength(60)]);
@@ -786,6 +787,14 @@ export class App {
   private markMessagesDisplayed(conversationId: number): void {
     this.api.markMessagesDisplayed(conversationId).subscribe({
       next: (updatedMessages) => {
+        if (
+          this.notifications().some(
+            (notification) =>
+              notification.type === 'NEW_MESSAGE' && notification.conversationId === conversationId,
+          )
+        ) {
+          this.loadNotifications();
+        }
         if (this.selectedConversation()?.id !== conversationId || updatedMessages.length === 0) {
           return;
         }
@@ -2414,7 +2423,9 @@ export class App {
   }
 
   openNotification(notification: AppNotification): void {
-    this.markNotificationRead(notification);
+    if (notification.type !== 'NEW_MESSAGE') {
+      this.markNotificationRead(notification);
+    }
     this.notificationsOpen.set(false);
     if (notification.type === 'FRIEND_REQUEST') {
       this.activePanel.set('people');
@@ -2540,11 +2551,23 @@ export class App {
         );
         if (this.realtimeHasConnected) {
           this.refreshSelectedConversationMessages();
+          this.loadNotifications();
         }
         this.realtimeHasConnected = true;
       },
       (message) => this.handleRealtimeMessage(message),
       (update) => this.handlePresenceUpdate(update),
+      (ids) => {
+        ids.forEach((id) => this.removedNotificationIds.add(id));
+        while (this.removedNotificationIds.size > 1000) {
+          const oldest = this.removedNotificationIds.values().next().value;
+          if (oldest !== undefined) {
+            this.removedNotificationIds.delete(oldest);
+          }
+        }
+        const removed = new Set(ids);
+        this.notifications.update((items) => items.filter((item) => !removed.has(item.id)));
+      },
     );
   }
 
@@ -2645,16 +2668,23 @@ export class App {
   }
 
   private loadNotifications(): void {
+    const existingIds = new Set(this.notifications().map((notification) => notification.id));
     this.api.getNotifications().subscribe({
       next: (notifications) => {
         const savedIds = new Set(notifications.map((notification) => notification.id));
         const liveNotifications = this.notifications().filter(
-          (notification) => !notification.read && !savedIds.has(notification.id),
+          (notification) =>
+            !notification.read &&
+            !existingIds.has(notification.id) &&
+            !savedIds.has(notification.id) &&
+            !this.removedNotificationIds.has(notification.id),
         );
         this.notifications.set(
           [
             ...liveNotifications,
-            ...notifications.filter((notification) => !notification.read),
+            ...notifications.filter(
+              (notification) => !notification.read && !this.removedNotificationIds.has(notification.id),
+            ),
           ].slice(0, 50),
         );
       },
@@ -2790,6 +2820,7 @@ export class App {
     this.cancelPostEdit();
     this.selectedConversation.set(null);
     this.notifications.set([]);
+    this.removedNotificationIds.clear();
     this.notificationsOpen.set(false);
     this.mobileMenuOpen.set(false);
     this.realtimeError.set('');
@@ -2855,7 +2886,10 @@ export class App {
   }
 
   private receiveNotification(notification: AppNotification): void {
-    if (this.notifications().some((item) => item.id === notification.id)) {
+    if (
+      this.removedNotificationIds.has(notification.id) ||
+      this.notifications().some((item) => item.id === notification.id)
+    ) {
       return;
     }
     this.notifications.update((items) => [notification, ...items]);

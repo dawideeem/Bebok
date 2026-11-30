@@ -146,7 +146,10 @@ function isAppNotification(value: unknown): value is AppNotification {
       typeof notification['friendRequestId'] === 'number') &&
     (notification['conversationId'] === null ||
       typeof notification['conversationId'] === 'number') &&
-    (notification['messagePreview'] === null || typeof notification['messagePreview'] === 'string')
+    (notification['messagePreview'] === null || typeof notification['messagePreview'] === 'string') &&
+    (notification['messageId'] === undefined ||
+      notification['messageId'] === null ||
+      typeof notification['messageId'] === 'number')
   );
 }
 
@@ -170,6 +173,7 @@ export class ChatRealtimeService {
     onConnected: () => void,
     onMessage: (message: ChatMessage) => void,
     onPresence: (update: PresenceUpdate) => void,
+    onNotificationRemovals: (ids: number[]) => void,
   ): void {
     if (this.client?.active || this.connectionPromise) {
       return;
@@ -181,6 +185,7 @@ export class ChatRealtimeService {
       onConnected,
       onMessage,
       onPresence,
+      onNotificationRemovals,
     ).finally(() => {
       this.connectionPromise = undefined;
     });
@@ -192,6 +197,7 @@ export class ChatRealtimeService {
     onConnected: () => void,
     onMessage: (message: ChatMessage) => void,
     onPresence: (update: PresenceUpdate) => void,
+    onNotificationRemovals: (ids: number[]) => void,
   ): Promise<void> {
     try {
       const { Client: StompClient } = await import('@stomp/stompjs');
@@ -240,6 +246,18 @@ export class ChatRealtimeService {
               }
             } catch {
               onError('Nie udało się przetworzyć powiadomienia');
+            }
+          });
+          this.client?.subscribe('/user/queue/notification-removals', (frame) => {
+            try {
+              const ids: unknown = JSON.parse(frame.body);
+              if (Array.isArray(ids) && ids.every((id) => typeof id === 'number')) {
+                onNotificationRemovals(ids);
+              } else {
+                onError('Nie udało się przetworzyć aktualizacji powiadomień');
+              }
+            } catch {
+              onError('Nie udało się przetworzyć aktualizacji powiadomień');
             }
           });
           this.client?.subscribe('/user/queue/typing', (frame) => {

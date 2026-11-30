@@ -98,7 +98,7 @@ class ChatServiceTest {
 
         service.send(new SendMessageRequest(7L, " Hello! "), sender);
 
-        verify(notifications).notifyNewMessage(sender, recipient, 7L, "Hello!");
+        verify(notifications).notifyNewMessage(sender, recipient, 7L, null, "Hello!");
     }
 
     @Test
@@ -124,7 +124,7 @@ class ChatServiceTest {
 
         service.send(new SendMessageRequest(7L, "Hello!"), sender);
 
-        verify(notifications, never()).notifyNewMessage(any(), any(), any(), any());
+        verify(notifications, never()).notifyNewMessage(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -153,7 +153,7 @@ class ChatServiceTest {
         var savedMessage = ArgumentCaptor.forClass(ChatMessage.class);
         verify(messages).save(savedMessage.capture());
         assertEquals("image.png", savedMessage.getValue().getImagePath());
-        verify(notifications).notifyNewMessage(sender, recipient, 7L, "Caption");
+        verify(notifications).notifyNewMessage(sender, recipient, 7L, null, "Caption");
     }
 
     @Test
@@ -183,7 +183,7 @@ class ChatServiceTest {
         var savedMessage = ArgumentCaptor.forClass(ChatMessage.class);
         verify(messages).save(savedMessage.capture());
         assertEquals("voice.webm", savedMessage.getValue().getAudioPath());
-        verify(notifications).notifyNewMessage(sender, recipient, 7L, "🎤 Głosówka");
+        verify(notifications).notifyNewMessage(sender, recipient, 7L, null, "🎤 Głosówka");
     }
 
     @Test
@@ -205,8 +205,8 @@ class ChatServiceTest {
 
         service.send(new SendMessageRequest(7L, " Hello group! "), sender);
 
-        verify(notifications).notifyNewMessage(sender, participant, 7L, "Hello group!");
-        verify(notifications).notifyNewMessage(sender, anotherParticipant, 7L, "Hello group!");
+        verify(notifications).notifyNewMessage(sender, participant, 7L, null, "Hello group!");
+        verify(notifications).notifyNewMessage(sender, anotherParticipant, 7L, null, "Hello group!");
     }
 
     @Test
@@ -238,7 +238,7 @@ class ChatServiceTest {
 
         assertTrue(result.anonymous());
         assertNull(result.senderUsername());
-        verify(notifications, never()).notifyNewMessage(any(), any(), any(), any());
+        verify(notifications, never()).notifyNewMessage(any(), any(), any(), any(), any());
     }
 
     @Test

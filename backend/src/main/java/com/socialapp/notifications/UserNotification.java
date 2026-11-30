@@ -45,6 +45,8 @@ public class UserNotification {
 
     private Long conversationId;
 
+    private Long messageId;
+
     @Column(length = 2000)
     private String messagePreview;
 
@@ -73,6 +75,8 @@ public class UserNotification {
     public Instant getReadAt() { return readAt; }
     public Long getFriendRequestId() { return friendRequestId; }
     public Long getConversationId() { return conversationId; }
+    public Long getMessageId() { return messageId; }
+    public void setMessageId(Long messageId) { this.messageId = messageId; }
     public String getMessagePreview() { return messagePreview; }
     public void markRead(Instant readAt) { this.readAt = readAt; }
 }

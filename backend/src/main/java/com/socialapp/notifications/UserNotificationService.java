@@ -48,12 +48,38 @@ public class UserNotificationService {
     }
 
     @Transactional
-    public void notifyNewMessage(UserAccount sender, UserAccount recipient, Long conversationId, String content) {
+    public void notifyNewMessage(UserAccount sender, UserAccount recipient, Long conversationId,
+                                 Long messageId, String content) {
         var preview = content.length() > 150 ? content.substring(0, 147) + "..." : content;
-        var notification = notifications.save(new UserNotification(
-                recipient, sender, UserNotification.Type.NEW_MESSAGE, null, conversationId, preview));
+        var notification = new UserNotification(
+                recipient, sender, UserNotification.Type.NEW_MESSAGE, null, conversationId, preview);
+        notification.setMessageId(messageId);
+        notification = notifications.save(notification);
         deliverAfterCommit(List.of(notification));
         webPush.notifyNewMessageAfterCommit(sender, recipient, conversationId, preview);
+    }
+
+    @Transactional
+    public void removeDisplayedMessageNotifications(UserAccount recipient, Long conversationId, List<Long> messageIds) {
+        var removed = new java.util.ArrayList<>(notifications
+                .findByRecipientAndConversationIdAndTypeAndMessageIdIsNull(
+                        recipient, conversationId, UserNotification.Type.NEW_MESSAGE));
+        if (!messageIds.isEmpty()) {
+            removed.addAll(notifications.findByRecipientAndConversationIdAndTypeAndMessageIdIn(
+                    recipient, conversationId, UserNotification.Type.NEW_MESSAGE, messageIds));
+        }
+        if (removed.isEmpty()) {
+            return;
+        }
+        var ids = removed.stream().map(UserNotification::getId).toList();
+        notifications.deleteAllInBatch(removed);
+        var username = recipient.getUsername();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                messaging.convertAndSendToUser(username, "/queue/notification-removals", ids);
+            }
+        });
     }
 
     @Transactional

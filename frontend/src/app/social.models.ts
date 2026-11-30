@@ -90,6 +90,7 @@ export interface AppNotification {
   friendRequestId: number | null;
   conversationId: number | null;
   messagePreview: string | null;
+  messageId?: number | null;
 }
 
 export interface FollowStatus {

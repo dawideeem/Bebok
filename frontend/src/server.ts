@@ -49,6 +49,13 @@ function writeProxyResponse(socket: Writable, response: IncomingMessage): void {
 if (backendOrigin) {
   app.use('/api', (request, response) => {
     const url = new URL(request.originalUrl, backendOrigin);
+    const isMultipart = request.headers['content-type']?.toLowerCase().startsWith('multipart/') ?? false;
+    let receivedBytes = 0;
+    if (isMultipart) {
+      request.on('data', (chunk: Buffer) => {
+        receivedBytes += chunk.length;
+      });
+    }
     let clientDisconnected = false;
     let proxyFailed = false;
     const failProxy = (error: Error) => {
@@ -89,6 +96,22 @@ if (backendOrigin) {
       },
     );
     proxy.setTimeout(30_000, () => proxy.destroy(new Error('Backend API request timed out.')));
+    if (isMultipart) {
+      response.on('close', () => {
+        if (response.statusCode >= 400 || receivedBytes === 0 || !response.writableFinished) {
+          const length = request.headers['content-length'];
+          console.warn('Multipart proxy diagnostic', {
+            method: request.method,
+            status: response.writableFinished ? response.statusCode : null,
+            contentLength: length && /^\d+$/.test(length) ? length : null,
+            transferEncoding: request.headers['transfer-encoding'] === 'chunked' ? 'chunked' : null,
+            receivedBytes,
+            requestComplete: request.complete,
+            upstreamFinished: proxy.writableFinished,
+          });
+        }
+      });
+    }
     const abortProxy = () => {
       clientDisconnected = true;
       proxy.destroy();

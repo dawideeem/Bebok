@@ -186,6 +186,7 @@
     type="submit"
     aria-label="Wyślij wiadomość"
     [disabled]="form().invalid || !connected() || recordingVoice() || sendingVoice()"
+    (pointerdown)="$event.preventDefault()"
   >
     <span class="chat-send-label">Wyślij</span>
     <svg class="chat-send-icon" viewBox="0 0 24 24" aria-hidden="true">

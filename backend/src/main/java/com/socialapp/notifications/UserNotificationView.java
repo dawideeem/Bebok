@@ -5,7 +5,7 @@ import com.socialapp.user.PublicProfile;
 import java.time.Instant;
 
 public record UserNotificationView(Long id, String type, PublicProfile user, Instant createdAt, boolean read,
-                                   Long friendRequestId, Long conversationId, String messagePreview) {
+                                   Long friendRequestId, Long conversationId, String messagePreview, Long messageId) {
     public static UserNotificationView from(UserNotification notification) {
         return new UserNotificationView(
                 notification.getId(),
@@ -15,6 +15,7 @@ public record UserNotificationView(Long id, String type, PublicProfile user, Ins
                 notification.getReadAt() != null,
                 notification.getFriendRequestId(),
                 notification.getConversationId(),
-                notification.getMessagePreview());
+                notification.getMessagePreview(),
+                notification.getMessageId());
     }
 }

@@ -113,6 +113,35 @@ describe('App', () => {
     }).compileComponents();
   });
 
+  it('removes displayed-message notifications from live state and ignores late delivery', async () => {
+    const profile: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const connect = vi.spyOn(TestBed.inject(ChatRealtimeService), 'connect');
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const messageNotification: AppNotification = {
+      id: 42, type: 'NEW_MESSAGE', user: profile, createdAt: profile.createdAt,
+      read: false, friendRequestId: null, conversationId: 7, messagePreview: 'Cześć',
+    };
+    const otherNotification: AppNotification = {
+      ...messageNotification, id: 43, type: 'NEW_POST', conversationId: null,
+    };
+    fixture.componentInstance.notifications.set([messageNotification, otherNotification]);
+    const callbacks = connect.mock.calls[0];
+    callbacks[5]([42]);
+    expect(fixture.componentInstance.notifications()).toEqual([otherNotification]);
+    callbacks[1](messageNotification);
+    expect(fixture.componentInstance.notifications()).toEqual([otherNotification]);
+  });
+
   it('resets a user password from the administrator panel and clears the form', async () => {
     const adminProfile: Profile = {
       id: 8, username: 'admin', displayName: 'Admin', bio: '', photoUrl: null,

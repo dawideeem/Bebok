@@ -7,8 +7,8 @@ Bebook is an early social app MVP built with Angular 22, Angular Material, Java 
 - Account registration, login, and logout using a secure, HttpOnly JWT cookie.
 - Editable profile with a JPG/PNG avatar.
 - Up to 20 recent-account friend suggestions, user search, and friend invitations (accept/decline).
-- Follow profiles independently of friendship, with persistent, live notifications for new posts and comments by followed users; following does not grant access to friends-only posts.
-- Persistent notifications for new accounts, friend requests, and incoming messages when the recipient is not viewing that chat, with unread counts and live delivery.
+- New friends automatically follow each other; either can independently stop or resume following from the profile. Following also works independently of friendship and does not grant access to friends-only posts.
+- Persistent notifications for new accounts, friend requests, followed-user activity, and incoming messages; message notifications are removed when the recipient displays those messages.
 - Installable PWA with opt-in Web Push alerts for incoming chat messages and activity from followed users.
 - Voice messages in one-to-one and group chats, recorded in the browser up to two minutes and 5 MB.
 - Scratch messages for text and images: recipients reveal the content by dragging on a shared
@@ -118,7 +118,7 @@ $env:PUSH_VAPID_SUBJECT = "https://06n6l3tj-4200.eun1.devtunnels.ms"
 
 Use the current tunnel's HTTPS origin for Dev Tunnel phone tests, and set `FRONTEND_ORIGIN` to the same origin as documented above. For other environments, replace it with a publicly valid `mailto:` address or HTTPS URL; local addresses such as `admin@localhost` are rejected when VAPID keys are configured. Keep the private key secret and stable across restarts; do not commit it. The public key is served to authenticated clients by the backend. Without both keys configured, the PWA still works, but its push controls explain that server-side setup is required. Push alerts contain the sender's display name and a preview of the message (up to 150 characters), which may be visible on a locked screen; alerts are skipped while the recipient is viewing that conversation in a visible session.
 
-Uploaded profile photos are written to `backend/uploads` by default. This is local development storage, not a production object-storage solution. Hibernate schema updates are enabled for the MVP; use managed migrations before production.
+Uploaded profile photos are written to `backend/uploads` by default. This is local development storage, not a production object-storage solution. Flyway applies versioned fixes to existing schemas, baselining older databases at version 0; Hibernate still creates and updates other schema objects for the MVP.
 
 ## Production deployment on Oracle Cloud Free
 
@@ -173,4 +173,4 @@ To redeploy a retained release manually, run `docker compose --parallel 1 --env-
 
 ### Operations and persistence
 
-The production Compose file is `compose.production.yaml`; it deliberately does not publish the database or backend ports. Persistent data lives in the `bebok_postgres_data` and `bebok_uploads_data` Docker volumes. Back up PostgreSQL and uploaded files off the VM regularly; a Docker volume is not a backup. Schema changes currently use Hibernate `ddl-auto=update`, which is suitable for the MVP but should be replaced with managed migrations before relying on production data.
+The production Compose file is `compose.production.yaml`; it deliberately does not publish the database or backend ports. Persistent data lives in the `bebok_postgres_data` and `bebok_uploads_data` Docker volumes. Back up PostgreSQL and uploaded files off the VM regularly; a Docker volume is not a backup. Flyway applies versioned migrations on startup, while other schema changes still use Hibernate `ddl-auto=update`; migrate those schema objects to managed migrations before relying on production data.
