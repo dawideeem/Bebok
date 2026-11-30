@@ -545,6 +545,13 @@ class SocialAppIntegrationTest {
                 .andReturn();
         assertEquals(2, read(activityNotifications).size());
         assertEquals("NEW_COMMENT", read(activityNotifications).get(0).get("type").asText());
+        assertEquals(postId, read(activityNotifications).get(0).get("postId").asLong());
+        var fetchedPost = mockMvc.perform(get("/api/posts/" + postId).cookie(sessionCookie(followed)))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertEquals(postId, read(fetchedPost).get("id").asLong());
+        mockMvc.perform(get("/api/posts/" + postId).cookie(sessionCookie(outsider)))
+                .andExpect(status().isBadRequest());
 
         var unfollowed = mockMutation(
                 HttpMethod.DELETE, "/api/users/" + followedId + "/follow", follower, "{}")
@@ -563,6 +570,35 @@ class SocialAppIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn();
         assertEquals(0, read(noNewNotifications).size());
+    }
+
+    @Test
+    void commentNotificationPointsToThePostRatherThanTheCommenter() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var owner = register("owner_" + suffix);
+        var commenter = register("commenter_" + suffix);
+        var invitation = mockMutation(
+                HttpMethod.POST, "/api/friend-requests/commenter_" + suffix, owner, "{}")
+                .andExpect(status().isOk()).andReturn();
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + read(invitation).get("id").asLong()
+                + "/accept", commenter, "{}").andExpect(status().isOk());
+        mockMutation(HttpMethod.DELETE, "/api/notifications", owner, "").andExpect(status().isNoContent());
+
+        var created = mockMultipartMutation(HttpMethod.POST, "/api/posts", owner,
+                Map.of("content", "Wpis właściciela"), new MockMultipartFile[0])
+                .andExpect(status().isOk()).andReturn();
+        var postId = read(created).get("id").asLong();
+        mockMutation(HttpMethod.POST, "/api/posts/" + postId + "/comments", commenter,
+                objectMapper.createObjectNode().put("content", "Komentarz znajomego").toString())
+                .andExpect(status().isOk());
+
+        var response = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(owner)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals("NEW_COMMENT", read(response).get(0).get("type").asText());
+        assertEquals(postId, read(response).get(0).get("postId").asLong());
+        assertEquals("commenter_" + suffix, read(response).get(0).get("user").get("username").asText());
+        mockMvc.perform(get("/api/posts/" + postId).cookie(sessionCookie(owner)))
+                .andExpect(status().isOk());
     }
 
     @Test

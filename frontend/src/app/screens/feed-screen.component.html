@@ -1,84 +1,92 @@
 <section class="feed-page" animate.enter="tab-enter">
   <header class="section-heading">
     <p class="eyebrow">Bebook</p>
-    <h1>Aktualności</h1>
-    <p class="muted">Zobacz, co nowego u Ciebie i Twoich znajomych.</p>
+    <h1>{{ app().focusedPost() ? 'Wpis' : 'Aktualności' }}</h1>
+    @if (app().focusedPost()) {
+      <button mat-button type="button" (click)="app().setActivePanel('home')">
+        Wróć do aktualności
+      </button>
+    } @else {
+      <p class="muted">Zobacz, co nowego u Ciebie i Twoich znajomych.</p>
+    }
   </header>
 
-  <div class="feed-search">
-    <mat-form-field appearance="outline">
-      <mat-label>Szukaj postów</mat-label>
-      <input
-        matInput
-        type="search"
-        maxlength="100"
-        autocomplete="off"
-        [value]="app().feedSearchInput()"
-        (input)="app().onFeedSearchInput($event)"
-      />
-      <mat-hint>Szukaj po treści wpisu lub nazwie autora</mat-hint>
-    </mat-form-field>
-  </div>
-
-  <mat-card class="content-card post-composer-card">
-    <h2>{{ app().editingPost() ? 'Edytuj wpis' : 'Co u Ciebie?' }}</h2>
-    <form [formGroup]="app().postForm" (ngSubmit)="app().submitPost()" class="post-composer">
+  @if (!app().focusedPost() || app().editingPost()) {
+    <div class="feed-search">
       <mat-form-field appearance="outline">
-        <mat-label>Napisz coś...</mat-label>
-        <textarea matInput formControlName="content" maxlength="2000" rows="4"></textarea>
-        <mat-hint align="end">{{ app().postContent.value.length }}/2000</mat-hint>
+        <mat-label>Szukaj postów</mat-label>
+        <input
+          matInput
+          type="search"
+          maxlength="100"
+          autocomplete="off"
+          [value]="app().feedSearchInput()"
+          (input)="app().onFeedSearchInput($event)"
+        />
+        <mat-hint>Szukaj po treści wpisu lub nazwie autora</mat-hint>
       </mat-form-field>
-      @if (app().selectedPostImage(); as image) {
-        <div class="selected-post-image">
-          <span>{{ image.name }}</span>
-          <button mat-button type="button" (click)="app().clearSelectedPostImage()">
-            Usuń wybrane zdjęcie
+    </div>
+
+    <mat-card class="content-card post-composer-card">
+      <h2>{{ app().editingPost() ? 'Edytuj wpis' : 'Co u Ciebie?' }}</h2>
+      <form [formGroup]="app().postForm" (ngSubmit)="app().submitPost()" class="post-composer">
+        <mat-form-field appearance="outline">
+          <mat-label>Napisz coś...</mat-label>
+          <textarea matInput formControlName="content" maxlength="2000" rows="4"></textarea>
+          <mat-hint align="end">{{ app().postContent.value.length }}/2000</mat-hint>
+        </mat-form-field>
+        @if (app().selectedPostImage(); as image) {
+          <div class="selected-post-image">
+            <span>{{ image.name }}</span>
+            <button mat-button type="button" (click)="app().clearSelectedPostImage()">
+              Usuń wybrane zdjęcie
+            </button>
+          </div>
+        } @else if (app().editingPost()?.imageUrl && !app().removeExistingPostImage()) {
+          <label class="remove-post-image">
+            <input type="checkbox" (change)="app().toggleRemoveExistingPostImage($event)" />
+            Usuń obecne zdjęcie
+          </label>
+        }
+        <input
+          id="post-image"
+          class="visually-hidden"
+          type="file"
+          accept="image/png,image/jpeg"
+          (change)="app().selectPostImage($event)"
+        />
+        <div class="post-composer-actions">
+          <label
+            class="photo-upload"
+            for="post-image"
+            title="JPG/PNG do 20 MB; zdjęcie zostanie skompresowane przed wysłaniem"
+          >
+            Dodaj zdjęcie
+          </label>
+          @if (app().editingPost()) {
+            <button mat-button type="button" (click)="app().cancelPostEdit()">Anuluj</button>
+          }
+          <button
+            mat-flat-button
+            color="primary"
+            type="submit"
+            [disabled]="app().savingPost() || app().postContent.invalid"
+          >
+            {{
+              app().savingPost()
+                ? 'Zapisywanie…'
+                : app().editingPost()
+                  ? 'Zapisz zmiany'
+                  : 'Opublikuj'
+            }}
           </button>
         </div>
-      } @else if (app().editingPost()?.imageUrl && !app().removeExistingPostImage()) {
-        <label class="remove-post-image">
-          <input type="checkbox" (change)="app().toggleRemoveExistingPostImage($event)" />
-          Usuń obecne zdjęcie
-        </label>
-      }
-      <input
-        id="post-image"
-        class="visually-hidden"
-        type="file"
-        accept="image/png,image/jpeg"
-        (change)="app().selectPostImage($event)"
-      />
-      <div class="post-composer-actions">
-        <label
-          class="photo-upload"
-          for="post-image"
-          title="JPG/PNG do 20 MB; zdjęcie zostanie skompresowane przed wysłaniem"
-        >
-          Dodaj zdjęcie
-        </label>
-        @if (app().editingPost()) {
-          <button mat-button type="button" (click)="app().cancelPostEdit()">Anuluj</button>
-        }
-        <button
-          mat-flat-button
-          color="primary"
-          type="submit"
-          [disabled]="app().savingPost() || app().postContent.invalid"
-        >
-          {{
-            app().savingPost()
-              ? 'Zapisywanie…'
-              : app().editingPost()
-                ? 'Zapisz zmiany'
-                : 'Opublikuj'
-          }}
-        </button>
-      </div>
-    </form>
-  </mat-card>
+      </form>
+    </mat-card>
+  }
 
   <section class="post-list" aria-label="Wpisy znajomych">
-    @for (post of app().feedPosts(); track post.id; let index = $index) {
+    @for (post of app().displayedFeedPosts(); track post.id; let index = $index) {
       <article
         class="post-card"
         animate.enter="list-item-enter"
@@ -140,9 +148,9 @@
       }
     }
   </section>
-  @if (app().feedPosts().length && app().loadingFeedPosts()) {
+  @if (!app().focusedPost() && app().feedPosts().length && app().loadingFeedPosts()) {
     <p class="feed-load-status" role="status">Wczytywanie kolejnych wpisów…</p>
-  } @else if (app().feedPosts().length && app().hasMoreFeedPosts()) {
+  } @else if (!app().focusedPost() && app().feedPosts().length && app().hasMoreFeedPosts()) {
     <button mat-button type="button" class="feed-load-more" (click)="app().loadMoreFeedPosts()">
       Załaduj kolejne wpisy
     </button>

@@ -32,6 +32,10 @@ export class SocialApiService {
     return this.http.get<SocialPost[]>('/api/posts');
   }
 
+  getPost(postId: number): Observable<SocialPost> {
+    return this.http.get<SocialPost>(`/api/posts/${postId}`);
+  }
+
   getPostFeedPage(
     search = '',
     beforeCreatedAt?: string,

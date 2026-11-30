@@ -91,6 +91,7 @@ export interface AppNotification {
   conversationId: number | null;
   messagePreview: string | null;
   messageId?: number | null;
+  postId?: number | null;
 }
 
 export interface FollowStatus {

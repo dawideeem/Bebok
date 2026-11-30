@@ -56,6 +56,13 @@ public class PostController {
         return posts.postsForUser(userId, currentUser);
     }
 
+    @GetMapping("/{postId}")
+    public PostView getPost(
+            @PathVariable Long postId,
+            @AuthenticationPrincipal UserAccount currentUser) {
+        return posts.getPost(postId, currentUser);
+    }
+
     @PutMapping("/{postId}/like")
     public PostView like(
             @PathVariable Long postId,

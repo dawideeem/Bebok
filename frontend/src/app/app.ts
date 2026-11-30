@@ -165,6 +165,11 @@ export class App {
   readonly mobileConversationListOpen = signal(false);
   readonly viewedProfile = signal<Profile | null>(null);
   readonly feedPosts = signal<SocialPost[]>([]);
+  readonly focusedPost = signal<SocialPost | null>(null);
+  readonly displayedFeedPosts = computed(() => {
+    const post = this.focusedPost();
+    return post ? [post] : this.feedPosts();
+  });
   readonly feedSearchInput = signal('');
   readonly feedSearchQuery = signal('');
   readonly loadingFeedPosts = signal(false);
@@ -191,10 +196,12 @@ export class App {
     () =>
       this.feedPosts().find((post) => post.id === this.editingPostId()) ??
       this.profilePosts().find((post) => post.id === this.editingPostId()) ??
+      (this.focusedPost()?.id === this.editingPostId() ? this.focusedPost() : null) ??
       null,
   );
   private profilePostsRequestId = 0;
   private feedRequestId = 0;
+  private focusedPostRequestId = 0;
   private feedSearchTimer?: ReturnType<typeof setTimeout>;
   private errorNoticeTimer?: ReturnType<typeof setTimeout>;
   private successNoticeTimer?: ReturnType<typeof setTimeout>;
@@ -504,6 +511,7 @@ export class App {
     const view = this.document.defaultView;
     if (
       this.activePanel() !== 'home' ||
+      this.focusedPost() !== null ||
       !view ||
       this.loadingFeedPosts() ||
       !this.hasMoreFeedPosts()
@@ -1172,6 +1180,7 @@ export class App {
               new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime(),
           ),
         );
+        this.focusedPost.update((current) => current?.id === post.id ? post : current);
         this.savingPost.set(false);
         this.cancelPostEdit();
         this.successMessage.set(
@@ -1196,6 +1205,9 @@ export class App {
       next: () => {
         this.feedPosts.update((posts) => posts.filter((item) => item.id !== post.id));
         this.profilePosts.update((posts) => posts.filter((item) => item.id !== post.id));
+        if (this.focusedPost()?.id === post.id) {
+          this.focusedPost.set(null);
+        }
         this.successMessage.set('Wpis został usunięty.');
       },
       error: (error: unknown) => this.fail(error),
@@ -1420,6 +1432,7 @@ export class App {
     this.feedPosts.update(replacePost);
     this.profilePosts.update(replacePost);
     this.adminPosts.update(replacePost);
+    this.focusedPost.update((post) => post?.id === updatedPost.id ? updatedPost : post);
   }
 
   private updatePostLikers(postId: number, liked: boolean): void {
@@ -1448,6 +1461,9 @@ export class App {
     this.feedPosts.update(adjustCount);
     this.profilePosts.update(adjustCount);
     this.adminPosts.update(adjustCount);
+    this.focusedPost.update((post) =>
+      post?.id === postId ? { ...post, commentCount: post.commentCount + change } : post,
+    );
   }
 
   openAdminPasswordReset(user: AdminUser): void {
@@ -2275,6 +2291,8 @@ export class App {
   }
 
   setActivePanel(panel: Panel): void {
+    this.focusedPostRequestId++;
+    this.focusedPost.set(null);
     if (panel !== 'admin') {
       this.closeAdminPasswordReset();
     }
@@ -2330,6 +2348,8 @@ export class App {
   }
 
   openUserProfile(profile: Profile): void {
+    this.focusedPostRequestId++;
+    this.focusedPost.set(null);
     if (this.activePanel() !== 'profile' || this.viewedProfile() === null) {
       this.profileReturnPanel = this.activePanel();
     }
@@ -2423,7 +2443,8 @@ export class App {
   }
 
   openNotification(notification: AppNotification): void {
-    if (notification.type !== 'NEW_MESSAGE') {
+    this.focusedPostRequestId++;
+    if (notification.type !== 'NEW_MESSAGE' && notification.type !== 'NEW_COMMENT') {
       this.markNotificationRead(notification);
     }
     this.notificationsOpen.set(false);
@@ -2453,9 +2474,41 @@ export class App {
           error: (error: unknown) => this.fail(error),
         });
       }
-    } else if (notification.type === 'NEW_POST' || notification.type === 'NEW_COMMENT') {
+    } else if (notification.type === 'NEW_COMMENT') {
+      if (notification.postId != null) {
+        this.openPost(notification.postId, notification);
+      } else {
+        this.errorMessage.set('Starsze powiadomienie nie zawiera informacji o wpisie.');
+      }
+    } else if (notification.type === 'NEW_POST') {
       this.openUserProfile(notification.user);
     }
+  }
+
+  private openPost(postId: number, notification?: AppNotification): void {
+    const requestId = ++this.focusedPostRequestId;
+    this.api.getPost(postId).subscribe({
+      next: (post) => {
+        if (requestId !== this.focusedPostRequestId) {
+          return;
+        }
+        this.stopTyping();
+        this.focusedPost.set(post);
+        this.activePanel.set('home');
+        this.mobileMenuOpen.set(false);
+        if (notification) {
+          this.markNotificationRead(notification);
+        }
+        this.expandedPostIds.update((ids) => new Set(ids).add(post.id));
+        this.loadPostComments(post);
+        this.document.defaultView?.scrollTo({ top: 0 });
+      },
+      error: (error: unknown) => {
+        if (requestId === this.focusedPostRequestId) {
+          this.fail(error);
+        }
+      },
+    });
   }
 
   setNotificationSoundEnabled(event: Event): void {
@@ -2633,10 +2686,11 @@ export class App {
         const urlParameters = new URLSearchParams(window.location.search);
         const requestedConversationId = urlParameters.get('conversationId');
         const requestedProfileUsername = urlParameters.get('profileUsername');
+        const requestedPostId = urlParameters.get('postId');
         const requestedConversation = sortedConversations.find(
           (conversation) => conversation.id === Number(requestedConversationId),
         );
-        if (requestedConversationId !== null || requestedProfileUsername !== null) {
+        if (requestedConversationId !== null || requestedProfileUsername !== null || requestedPostId !== null) {
           const currentUrl = new URL(window.location.href);
           if (requestedConversationId !== null) {
             currentUrl.searchParams.delete('conversationId');
@@ -2644,9 +2698,17 @@ export class App {
           if (requestedProfileUsername !== null) {
             currentUrl.searchParams.delete('profileUsername');
           }
+          currentUrl.searchParams.delete('postId');
           window.history.replaceState(window.history.state, '', currentUrl);
         }
-        if (requestedConversation) {
+        if (requestedPostId !== null) {
+          const postId = Number(requestedPostId);
+          if (Number.isSafeInteger(postId) && postId > 0) {
+            this.openPost(postId);
+          } else {
+            this.errorMessage.set('Nieprawidłowy adres wpisu.');
+          }
+        } else if (requestedConversation) {
           this.activePanel.set('chat');
           this.selectConversation(requestedConversation);
         } else if (requestedProfileUsername) {
@@ -2797,6 +2859,8 @@ export class App {
     this.adminMutationPending.set(false);
     this.conversations.set([]);
     this.feedPosts.set([]);
+    this.focusedPostRequestId++;
+    this.focusedPost.set(null);
     this.feedSearchInput.set('');
     this.feedSearchQuery.set('');
     this.loadingFeedPosts.set(false);

@@ -124,12 +124,12 @@ public class WebPushService {
     }
 
     public void notifyActivityAfterCommit(
-            UserAccount actor, UserAccount recipient, UserNotification.Type type) {
+            UserAccount actor, UserAccount recipient, UserNotification.Type type, Long postId) {
         if (sender == null) {
             return;
         }
         var delivery = new ActivityDelivery(
-                recipient.getId(), actor.getDisplayName(), actor.getUsername(), type);
+                recipient.getId(), actor.getDisplayName(), actor.getUsername(), type, postId);
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             sendActivity(delivery);
             return;
@@ -150,7 +150,7 @@ public class WebPushService {
 
     private void sendActivity(ActivityDelivery delivery) {
         var payload = createActivityPayload(
-                objectMapper, delivery.displayName(), delivery.username(), delivery.type());
+                objectMapper, delivery.displayName(), delivery.username(), delivery.type(), delivery.postId());
         sendToUser(delivery.recipientId(), payload);
     }
 
@@ -181,7 +181,7 @@ public class WebPushService {
     }
 
     static String createActivityPayload(
-            ObjectMapper objectMapper, String displayName, String username, UserNotification.Type type) {
+            ObjectMapper objectMapper, String displayName, String username, UserNotification.Type type, Long postId) {
         var title = switch (type) {
             case NEW_POST -> "Nowy wpis od " + displayName;
             case NEW_COMMENT -> "Nowy komentarz od " + displayName;
@@ -192,6 +192,9 @@ public class WebPushService {
             case NEW_COMMENT -> displayName + " dodał(a) komentarz.";
             default -> throw new IllegalArgumentException("Nieobsługiwany typ powiadomienia o aktywności");
         };
+        var target = type == UserNotification.Type.NEW_COMMENT && postId != null
+                ? "/?postId=" + postId
+                : "/?profileUsername=" + URLEncoder.encode(username, StandardCharsets.UTF_8);
         var notification = Map.of(
                 "title", title,
                 "body", body,
@@ -199,7 +202,7 @@ public class WebPushService {
                 "badge", "/icons/icon-96x96.png",
                 "data", Map.of("onActionClick", Map.of("default", Map.of(
                         "operation", "navigateLastFocusedOrOpen",
-                        "url", "/?profileUsername=" + URLEncoder.encode(username, StandardCharsets.UTF_8)))));
+                        "url", target))));
         try {
             return objectMapper.writeValueAsString(Map.of("notification", notification));
         } catch (JsonProcessingException exception) {
@@ -250,6 +253,6 @@ public class WebPushService {
     }
 
     private record ActivityDelivery(
-            Long recipientId, String displayName, String username, UserNotification.Type type) {
+            Long recipientId, String displayName, String username, UserNotification.Type type, Long postId) {
     }
 }

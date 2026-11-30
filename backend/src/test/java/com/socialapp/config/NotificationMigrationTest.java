@@ -51,12 +51,18 @@ class NotificationMigrationTest {
                 flyway.migrate();
                 flyway.migrate();
 
-                statement.execute("INSERT INTO user_notifications (type, message_id) VALUES ('CROWN_TRANSFERRED', 10)");
+                statement.execute("INSERT INTO user_notifications (type, message_id, post_id) "
+                        + "VALUES ('CROWN_TRANSFERRED', 10, 42)");
                 assertThrows(SQLException.class,
                         () -> statement.execute("INSERT INTO user_notifications (type) VALUES ('INVALID')"));
                 try (var result = statement.executeQuery("SELECT COUNT(*) FROM user_notifications")) {
                     result.next();
                     assertEquals(2, result.getInt(1));
+                }
+                try (var result = statement.executeQuery(
+                        "SELECT post_id FROM user_notifications WHERE type = 'CROWN_TRANSFERRED'")) {
+                    result.next();
+                    assertEquals(42, result.getLong(1));
                 }
             } finally {
                 if (schema != null) {

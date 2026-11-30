@@ -45,13 +45,23 @@ class WebPushServiceTest {
     void activityNotificationClickNavigatesToTheFollowedProfile() throws Exception {
         var objectMapper = new ObjectMapper();
         var notification = objectMapper.readTree(WebPushService.createActivityPayload(
-                        objectMapper, "Bea", "bea", UserNotification.Type.NEW_POST))
+                        objectMapper, "Bea", "bea", UserNotification.Type.NEW_POST, null))
                 .path("notification");
 
         assertEquals("Nowy wpis od Bea", notification.path("title").asText());
         assertEquals("Bea opublikował(a) nowy wpis.", notification.path("body").asText());
         assertEquals(
                 "/?profileUsername=bea",
+                notification.path("data").path("onActionClick").path("default").path("url").asText());
+    }
+
+    @Test
+    void commentNotificationClickNavigatesToTheCommentedPost() throws Exception {
+        var objectMapper = new ObjectMapper();
+        var notification = objectMapper.readTree(WebPushService.createActivityPayload(
+                        objectMapper, "Bea", "bea", UserNotification.Type.NEW_COMMENT, 42L))
+                .path("notification");
+        assertEquals("/?postId=42",
                 notification.path("data").path("onActionClick").path("default").path("url").asText());
     }
 }

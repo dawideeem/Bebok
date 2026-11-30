@@ -84,12 +84,12 @@ public class UserNotificationService {
 
     @Transactional
     public void notifyNewPost(UserAccount author) {
-        notifyFollowers(author, UserNotification.Type.NEW_POST);
+        notifyFollowers(author, UserNotification.Type.NEW_POST, null);
     }
 
     @Transactional
-    public void notifyNewComment(UserAccount author) {
-        notifyFollowers(author, UserNotification.Type.NEW_COMMENT);
+    public void notifyNewComment(UserAccount author, Long postId) {
+        notifyFollowers(author, UserNotification.Type.NEW_COMMENT, postId);
     }
 
     @Transactional
@@ -143,11 +143,15 @@ public class UserNotificationService {
         });
     }
 
-    private void notifyFollowers(UserAccount actor, UserNotification.Type type) {
+    private void notifyFollowers(UserAccount actor, UserNotification.Type type, Long postId) {
         var created = follows.findByFollowed(actor).stream()
                 .map(follow -> follow.getFollower())
                 .filter(recipient -> !recipient.getId().equals(actor.getId()))
-                .map(recipient -> new UserNotification(recipient, actor, type))
+                .map(recipient -> {
+                    var notification = new UserNotification(recipient, actor, type);
+                    notification.setPostId(postId);
+                    return notification;
+                })
                 .toList();
         if (created.isEmpty()) {
             return;
@@ -156,7 +160,7 @@ public class UserNotificationService {
         var saved = notifications.saveAll(created);
         deliverAfterCommit(saved);
         saved.forEach(notification -> webPush.notifyActivityAfterCommit(
-                actor, notification.getRecipient(), type));
+                actor, notification.getRecipient(), type, postId));
     }
 
     private record Delivery(String username, UserNotificationView notification) {

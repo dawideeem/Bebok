@@ -38,6 +38,7 @@ describe('App', () => {
       getProfile: () => of({}),
       getUserProfile: () => of({}),
       getPosts: () => of([]),
+      getPost: () => of({}),
       getPostFeedPage: () => of({ posts: [], hasMore: false }),
       getPostsForUser: () => of([]),
       getFollowStatus: () => of({ following: false }),
@@ -1201,7 +1202,7 @@ describe('App', () => {
     expect(followButton.textContent).toContain('Obserwuj');
   });
 
-  it('opens the profile for a followed-user activity notification', async () => {
+  it('opens the commented post and its comments without replacing the feed', async () => {
     const profile: Profile = {
       id: 1,
       username: 'ada',
@@ -1227,13 +1228,27 @@ describe('App', () => {
       friendRequestId: null,
       conversationId: null,
       messagePreview: null,
+      postId: 99,
+    };
+    const post: SocialPost = {
+      id: 99, author: profile, content: 'Komentowany wpis', imageUrl: null,
+      createdAt: profile.createdAt, updatedAt: profile.createdAt, likeCount: 0,
+      commentCount: 1, likedByCurrentUser: false,
     };
     const auth = TestBed.inject(AuthService);
     auth.currentUser.set(profile);
     vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
     const api = TestBed.inject(SocialApiService);
     vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
-    vi.spyOn(api, 'getFollowStatus').mockReturnValue(of({ following: true }));
+    const getPost = vi.spyOn(api, 'getPost').mockReturnValue(of(post));
+    const getComments = vi.spyOn(api, 'getPostComments').mockReturnValue(of({
+      comments: [{
+        id: 8, author: followedProfile, content: 'Nowy komentarz', createdAt: post.createdAt,
+        likeCount: 0, likedByCurrentUser: false,
+      }],
+      hasMore: false,
+    }));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     const markRead = vi
       .spyOn(api, 'markNotificationRead')
       .mockReturnValue(of({ ...notification, read: true }));
@@ -1241,12 +1256,85 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     await fixture.whenStable();
+    fixture.componentInstance.feedPosts.set([{ ...post, id: 100, content: 'Inny wpis' }]);
     fixture.componentInstance.openNotification(notification);
     await fixture.whenStable();
+    fixture.detectChanges();
 
     expect(markRead).toHaveBeenCalledWith(notification.id);
-    expect(fixture.componentInstance.activePanel()).toBe('profile');
-    expect(fixture.componentInstance.viewedProfile()).toEqual(followedProfile);
+    expect(getPost).toHaveBeenCalledWith(99);
+    expect(getComments).toHaveBeenCalledWith(99, undefined);
+    expect(fixture.componentInstance.activePanel()).toBe('home');
+    expect(fixture.componentInstance.focusedPost()).toEqual(post);
+    expect(fixture.nativeElement.textContent).toContain('Komentowany wpis');
+    expect(fixture.nativeElement.textContent).toContain('Nowy komentarz');
+    expect(fixture.nativeElement.textContent).not.toContain('Inny wpis');
+    fixture.componentInstance.setActivePanel('home');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Inny wpis');
+  });
+
+  it('opens a post from a push notification URL', async () => {
+    const originalUrl = window.location.href;
+    window.history.replaceState({}, '', '/?postId=99');
+    try {
+      const profile: Profile = {
+        id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+        availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+      };
+      const post: SocialPost = {
+        id: 99, author: profile, content: 'Wpis z powiadomienia', imageUrl: null,
+        createdAt: profile.createdAt, updatedAt: profile.createdAt, likeCount: 0,
+        commentCount: 0, likedByCurrentUser: false,
+      };
+      const auth = TestBed.inject(AuthService);
+      auth.currentUser.set(profile);
+      vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+      const api = TestBed.inject(SocialApiService);
+      vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+      const getPost = vi.spyOn(api, 'getPost').mockReturnValue(of(post));
+      vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+      const fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(getPost).toHaveBeenCalledWith(99);
+      expect(fixture.componentInstance.focusedPost()).toEqual(post);
+      expect(window.location.search).not.toContain('postId');
+    } finally {
+      window.history.replaceState({}, '', originalUrl);
+    }
+  });
+
+  it('explains why an older comment notification cannot open a post', async () => {
+    const profile: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.openNotification({
+      id: 12, type: 'NEW_COMMENT', user: profile, createdAt: profile.createdAt, read: false,
+      friendRequestId: null, conversationId: null, messagePreview: null,
+    });
+    expect(fixture.componentInstance.errorMessage()).toContain('Starsze powiadomienie');
+  });
+
+  it('keeps a comment notification unread when its post cannot be opened', () => {
+    const profile: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getPost').mockReturnValue(throwError(() => new HttpErrorResponse({
+      status: 400, error: { message: 'Nie znaleziono wpisu' },
+    })));
+    const markRead = vi.spyOn(api, 'markNotificationRead');
+    const fixture = TestBed.createComponent(App);
+    fixture.componentInstance.openNotification({
+      id: 12, type: 'NEW_COMMENT', user: profile, createdAt: profile.createdAt, read: false,
+      friendRequestId: null, conversationId: null, messagePreview: null, postId: 99,
+    });
+    expect(markRead).not.toHaveBeenCalled();
+    expect(fixture.componentInstance.errorMessage()).toBe('Nie znaleziono wpisu');
   });
 
   it('marks incoming messages as displayed and renders sent/read receipts', async () => {

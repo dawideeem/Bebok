@@ -1,0 +1,1 @@
+ALTER TABLE IF EXISTS user_notifications ADD COLUMN IF NOT EXISTS post_id BIGINT;

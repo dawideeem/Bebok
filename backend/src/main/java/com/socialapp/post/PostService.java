@@ -109,6 +109,11 @@ public class PostService {
     }
 
     @Transactional
+    public PostView getPost(Long postId, UserAccount currentUser) {
+        return postViews(List.of(requireVisiblePost(postId, currentUser)), currentUser).getFirst();
+    }
+
+    @Transactional
     public PostView like(Long postId, UserAccount currentUser) {
         var post = requireVisiblePost(postId, currentUser);
         likes.findByPostAndUser(post, currentUser)
@@ -171,7 +176,7 @@ public class PostService {
             throw new IllegalArgumentException("Komentarz musi mieć od 1 do 1000 znaków");
         }
         var savedComment = comments.save(new PostComment(post, author, content));
-        notifications.notifyNewComment(author);
+        notifications.notifyNewComment(author, post.getId());
         return PostCommentView.from(savedComment, 0, false);
     }
 

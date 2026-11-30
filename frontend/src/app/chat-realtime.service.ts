@@ -149,7 +149,10 @@ function isAppNotification(value: unknown): value is AppNotification {
     (notification['messagePreview'] === null || typeof notification['messagePreview'] === 'string') &&
     (notification['messageId'] === undefined ||
       notification['messageId'] === null ||
-      typeof notification['messageId'] === 'number')
+      typeof notification['messageId'] === 'number') &&
+    (notification['postId'] === undefined ||
+      notification['postId'] === null ||
+      typeof notification['postId'] === 'number')
   );
 }
 
