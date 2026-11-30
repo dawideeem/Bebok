@@ -39,7 +39,8 @@
   background: var(--bebok-surface-soft);
 }
 
-.main-nav button {
+.main-nav button,
+.main-nav a {
   border-radius: 0.6rem;
 }
 
@@ -68,7 +69,8 @@
     padding: 0;
     background: transparent;
   }
-  .main-nav button {
+  .main-nav button,
+  .main-nav a {
     justify-content: flex-start;
     min-height: 2.7rem;
     padding-inline: 0.75rem;

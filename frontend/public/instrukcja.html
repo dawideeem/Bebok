@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#17171f" />
+    <title>Instalacja i powiadomienia – Bebook</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --page: #f7f7fa;
+        --surface: #fff;
+        --ink: #191820;
+        --muted: #585763;
+        --border: #dedde7;
+        --accent: #6631ad;
+        --accent-surface: #efe7fc;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #17171f;
+          --surface: #23232d;
+          --ink: #f5f4fa;
+          --muted: #c4c3ce;
+          --border: #454552;
+          --accent: #d3b1ff;
+          --accent-surface: #352a46;
+        }
+      }
+      * { box-sizing: border-box; }
+      @media (prefers-reduced-motion: no-preference) {
+        html { scroll-behavior: smooth; }
+      }
+      body {
+        margin: 0;
+        background: var(--page);
+        color: var(--ink);
+        font: 16px/1.6 Arial, sans-serif;
+      }
+      a { color: var(--accent); }
+      a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+      .topbar {
+        padding: 1rem max(1.25rem, calc((100% - 70rem) / 2));
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: .65rem;
+        color: var(--ink);
+        font: bold 1.35rem Georgia, serif;
+        text-decoration: none;
+      }
+      .brand-mark {
+        display: grid;
+        width: 2rem;
+        height: 2rem;
+        place-items: center;
+        border-radius: .55rem;
+        background: #caff39;
+        color: #17171f;
+        font: bold 1.2rem Georgia, serif;
+      }
+      main { width: min(70rem, 100%); margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+      .eyebrow { color: var(--accent); font-weight: bold; letter-spacing: .08em; text-transform: uppercase; }
+      h1 { max-width: 20ch; margin: .3rem 0 .8rem; font: bold clamp(2rem, 5vw, 3rem)/1.15 Georgia, serif; }
+      h2 { margin: 0 0 .6rem; font-size: 1.35rem; }
+      p { margin: .5rem 0; }
+      .intro { max-width: 44rem; color: var(--muted); font-size: 1.05rem; }
+      .platforms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 2rem; }
+      .card {
+        padding: 1.5rem;
+        border: 1px solid var(--border);
+        border-radius: 1.1rem;
+        background: var(--surface);
+      }
+      .step-label {
+        display: inline-block;
+        margin-bottom: .6rem;
+        padding: .2rem .65rem;
+        border-radius: 99px;
+        background: var(--accent-surface);
+        color: var(--accent);
+        font-size: .85rem;
+        font-weight: bold;
+      }
+      ol { padding-left: 1.4rem; }
+      li { margin: .8rem 0; padding-left: .2rem; }
+      .note { color: var(--muted); font-size: .95rem; }
+      .next-step {
+        display: inline-block;
+        padding: .55rem .9rem;
+        border-radius: .6rem;
+        background: var(--accent-surface);
+        color: var(--accent);
+        font-size: .95rem;
+        font-weight: bold;
+        text-decoration: none;
+      }
+      .notifications { margin-top: 1rem; }
+      .help { margin-top: 1rem; }
+      .help p + p { margin-top: .9rem; }
+      .back { display: inline-block; margin-top: 1.5rem; font-weight: bold; }
+      @media (max-width: 700px) {
+        main { padding-top: 1.6rem; }
+        .platforms { grid-template-columns: 1fr; }
+        .card { padding: 1.2rem; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Bebook – strona główna">
+        <span class="brand-mark" aria-hidden="true">B</span><span>Bebook</span>
+      </a>
+    </header>
+    <main>
+      <p class="eyebrow">Krótki poradnik</p>
+      <h1>Bebook jako aplikacja na telefonie</h1>
+      <p class="intro">
+        Dodaj Bebooka do ekranu głównego, a następnie włącz powiadomienia, by nie przegapić wiadomości.
+        Nie musisz instalować aplikacji ze sklepu.
+      </p>
+
+      <div class="platforms">
+        <section class="card" aria-labelledby="iphone">
+          <span class="step-label">iPhone i iPad</span>
+          <h2 id="iphone">Instalacja w Safari</h2>
+          <ol>
+            <li>Otwórz <a href="/">Bebooka</a> w przeglądarce <strong>Safari</strong>.</li>
+            <li>Naciśnij <strong>Udostępnij</strong> – ikonę kwadratu ze strzałką w górę.</li>
+            <li>Wybierz <strong>Do ekranu początkowego</strong> (lub „Na ekran początkowy”). Jeśli widzisz opcję „Otwórz jako aplikację internetową”, włącz ją.</li>
+            <li>Naciśnij <strong>Dodaj</strong>, a następnie otwórz Bebooka z nowej ikony na ekranie początkowym.</li>
+          </ol>
+          <a class="next-step" href="#notifications">Dalej: włącz powiadomienia</a>
+          <p class="note">Powiadomienia internetowe na iPhonie i iPadzie wymagają iOS lub iPadOS 16.4 albo nowszego oraz uruchamiania Bebooka z ikony na ekranie początkowym.</p>
+        </section>
+
+        <section class="card" aria-labelledby="android">
+          <span class="step-label">Android</span>
+          <h2 id="android">Instalacja w Chrome</h2>
+          <ol>
+            <li>Otwórz <a href="/">Bebooka</a> w przeglądarce <strong>Chrome</strong>.</li>
+            <li>Otwórz menu <strong>⋮</strong> w prawym górnym rogu.</li>
+            <li>Wybierz <strong>Zainstaluj aplikację</strong> albo <strong>Dodaj do ekranu głównego</strong> i potwierdź instalację lub dodanie.</li>
+            <li>Otwórz Bebooka z nowej ikony na ekranie głównym.</li>
+          </ol>
+          <a class="next-step" href="#notifications">Dalej: włącz powiadomienia</a>
+          <p class="note">Nazwy opcji mogą się trochę różnić w zależności od telefonu i wersji Chrome.</p>
+        </section>
+      </div>
+
+      <section class="card notifications" aria-labelledby="notifications">
+        <span class="step-label">Po instalacji</span>
+        <h2 id="notifications">Włącz powiadomienia</h2>
+        <ol>
+          <li>Otwórz Bebooka z ikony i <strong>zaloguj się</strong>.</li>
+          <li>Naciśnij <strong>dzwonek powiadomień</strong> u góry aplikacji.</li>
+          <li>Wybierz <strong>Włącz push</strong> i potwierdź zgodę na powiadomienia w oknie telefonu.</li>
+          <li>Sprawdź, czy w panelu pojawił się komunikat, że powiadomienia są włączone.</li>
+        </ol>
+        <p class="note">Powtórz te kroki na każdym urządzeniu. Opcja „Dźwięki” w panelu dotyczy dźwięków w aplikacji i sama nie włącza push.</p>
+      </section>
+
+      <section class="card help" aria-labelledby="help">
+        <h2 id="help">Co jeśli coś nie działa?</h2>
+        <p><strong>Nie widzisz „Włącz push”?</strong> Na iPhonie upewnij się, że używasz aplikacji otwartej z ikony, a nie strony w Safari. Sprawdź aktualizacje systemu i połączenie z internetem, a następnie uruchom aplikację ponownie.</p>
+        <p><strong>Odmówiono zgody?</strong> W ustawieniach telefonu sprawdź powiadomienia Bebooka; na Androidzie sprawdź też uprawnienia witryny w Chrome. Po zmianie wróć do Bebooka i włącz push w panelu dzwonka.</p>
+        <p><strong>Nadal nie docierają?</strong> Sprawdź w ustawieniach telefonu, czy powiadomienia nie są wyciszone przez tryb skupienia lub oszczędzania energii.</p>
+      </section>
+      <a class="back" href="/">← Wróć do Bebooka</a>
+    </main>
+  </body>
+</html>

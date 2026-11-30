@@ -93,6 +93,16 @@ public class UserNotificationService {
     }
 
     @Transactional
+    public void notifyPostLiked(UserAccount actor, UserAccount author, Long postId) {
+        notifyLike(actor, author, postId, UserNotification.Type.POST_LIKED);
+    }
+
+    @Transactional
+    public void notifyCommentLiked(UserAccount actor, UserAccount author, Long postId) {
+        notifyLike(actor, author, postId, UserNotification.Type.COMMENT_LIKED);
+    }
+
+    @Transactional
     public void notifyCrownTransfer(UserAccount previousHolder, UserAccount newHolder, Long conversationId) {
         if (previousHolder == null || previousHolder.getId().equals(newHolder.getId())) {
             return;
@@ -161,6 +171,17 @@ public class UserNotificationService {
         deliverAfterCommit(saved);
         saved.forEach(notification -> webPush.notifyActivityAfterCommit(
                 actor, notification.getRecipient(), type, postId));
+    }
+
+    private void notifyLike(UserAccount actor, UserAccount author, Long postId, UserNotification.Type type) {
+        if (actor.getId().equals(author.getId())) {
+            return;
+        }
+        var notification = new UserNotification(author, actor, type);
+        notification.setPostId(postId);
+        var saved = notifications.save(notification);
+        deliverAfterCommit(List.of(saved));
+        webPush.notifyActivityAfterCommit(actor, author, type, postId);
     }
 
     private record Delivery(String username, UserNotificationView notification) {

@@ -41,6 +41,10 @@ export class NotificationCenterComponent {
         return 'Nowy wpis';
       case 'NEW_COMMENT':
         return 'Nowy komentarz';
+      case 'POST_LIKED':
+        return 'Polubienie wpisu';
+      case 'COMMENT_LIKED':
+        return 'Polubienie komentarza';
       case 'CROWN_TRANSFERRED':
         return 'Korona przeszła dalej';
     }
@@ -58,6 +62,10 @@ export class NotificationCenterComponent {
         return `${notification.user.displayName} opublikował(a) nowy wpis.`;
       case 'NEW_COMMENT':
         return `${notification.user.displayName} dodał(a) komentarz.`;
+      case 'POST_LIKED':
+        return `${notification.user.displayName} polubił(a) Twój wpis.`;
+      case 'COMMENT_LIKED':
+        return `${notification.user.displayName} polubił(a) Twój komentarz.`;
       case 'CROWN_TRANSFERRED':
         return `${notification.user.displayName} przejął(a) koronę Twojej grupy.`;
     }

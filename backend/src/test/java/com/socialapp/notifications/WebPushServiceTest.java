@@ -64,4 +64,19 @@ class WebPushServiceTest {
         assertEquals("/?postId=42",
                 notification.path("data").path("onActionClick").path("default").path("url").asText());
     }
+
+    @Test
+    void likeNotificationsDescribeTheLikeAndNavigateToThePost() throws Exception {
+        var objectMapper = new ObjectMapper();
+        var post = objectMapper.readTree(WebPushService.createActivityPayload(
+                objectMapper, "Bea", "bea", UserNotification.Type.POST_LIKED, 42L)).path("notification");
+        var comment = objectMapper.readTree(WebPushService.createActivityPayload(
+                objectMapper, "Bea", "bea", UserNotification.Type.COMMENT_LIKED, 42L)).path("notification");
+        assertEquals("Bea polubił(a) Twój wpis.", post.path("body").asText());
+        assertEquals("Bea polubił(a) Twój komentarz.", comment.path("body").asText());
+        for (var notification : java.util.List.of(post, comment)) {
+            assertEquals("/?postId=42",
+                    notification.path("data").path("onActionClick").path("default").path("url").asText());
+        }
+    }
 }

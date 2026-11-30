@@ -24,6 +24,12 @@
   border-radius: 0.6rem;
 }
 
+.install-guide-link {
+  display: inline-block;
+  margin-top: 1.25rem;
+  color: var(--bebok-clay);
+}
+
 @media (max-width: 420px) {
   .auth-card {
     padding: 1.4rem;

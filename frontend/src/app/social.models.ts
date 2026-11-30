@@ -83,6 +83,8 @@ export interface AppNotification {
     | 'NEW_MESSAGE'
     | 'NEW_POST'
     | 'NEW_COMMENT'
+    | 'POST_LIKED'
+    | 'COMMENT_LIKED'
     | 'CROWN_TRANSFERRED';
   user: Profile;
   createdAt: string;

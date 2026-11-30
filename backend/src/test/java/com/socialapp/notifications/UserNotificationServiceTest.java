@@ -20,6 +20,45 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class UserNotificationServiceTest {
     @Test
+    void deliversLikesToTheAuthorAfterCommitAndSchedulesPush() {
+        for (var type : List.of(UserNotification.Type.POST_LIKED, UserNotification.Type.COMMENT_LIKED)) {
+            var repository = mock(UserNotificationRepository.class);
+            var messaging = mock(SimpMessagingTemplate.class);
+            var push = mock(WebPushService.class);
+            var service = new UserNotificationService(repository, mock(UserRepository.class),
+                    mock(UserFollowRepository.class), messaging, push);
+            var actor = mock(UserAccount.class);
+            var author = mock(UserAccount.class);
+            when(actor.getId()).thenReturn(1L);
+            when(author.getId()).thenReturn(2L);
+            when(author.getUsername()).thenReturn("owner");
+            when(repository.save(org.mockito.ArgumentMatchers.any(UserNotification.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(0));
+            TransactionSynchronizationManager.initSynchronization();
+            try {
+                if (type == UserNotification.Type.POST_LIKED) {
+                    service.notifyPostLiked(actor, author, 42L);
+                } else {
+                    service.notifyCommentLiked(actor, author, 42L);
+                }
+                verify(push).notifyActivityAfterCommit(actor, author, type, 42L);
+                var delivered = ArgumentCaptor.forClass(UserNotificationView.class);
+                verify(messaging, never()).convertAndSendToUser(
+                        org.mockito.ArgumentMatchers.eq("owner"),
+                        org.mockito.ArgumentMatchers.eq("/queue/notifications"), delivered.capture());
+                TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
+                verify(messaging).convertAndSendToUser(
+                        org.mockito.ArgumentMatchers.eq("owner"),
+                        org.mockito.ArgumentMatchers.eq("/queue/notifications"), delivered.capture());
+                assertEquals(type.name(), delivered.getValue().type());
+                assertEquals(42L, delivered.getValue().postId());
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization();
+            }
+        }
+    }
+
+    @Test
     void deliversCommentPostIdOverRealtimeAndPush() {
         var repository = mock(UserNotificationRepository.class);
         var follows = mock(UserFollowRepository.class);

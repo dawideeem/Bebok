@@ -185,14 +185,18 @@ public class WebPushService {
         var title = switch (type) {
             case NEW_POST -> "Nowy wpis od " + displayName;
             case NEW_COMMENT -> "Nowy komentarz od " + displayName;
+            case POST_LIKED -> "Polubienie Twojego wpisu";
+            case COMMENT_LIKED -> "Polubienie Twojego komentarza";
             default -> throw new IllegalArgumentException("Nieobsługiwany typ powiadomienia o aktywności");
         };
         var body = switch (type) {
             case NEW_POST -> displayName + " opublikował(a) nowy wpis.";
             case NEW_COMMENT -> displayName + " dodał(a) komentarz.";
+            case POST_LIKED -> displayName + " polubił(a) Twój wpis.";
+            case COMMENT_LIKED -> displayName + " polubił(a) Twój komentarz.";
             default -> throw new IllegalArgumentException("Nieobsługiwany typ powiadomienia o aktywności");
         };
-        var target = type == UserNotification.Type.NEW_COMMENT && postId != null
+        var target = type != UserNotification.Type.NEW_POST && postId != null
                 ? "/?postId=" + postId
                 : "/?profileUsername=" + URLEncoder.encode(username, StandardCharsets.UTF_8);
         var notification = Map.of(

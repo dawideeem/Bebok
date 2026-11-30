@@ -114,6 +114,36 @@ describe('App', () => {
     }).compileComponents();
   });
 
+  it('links to installation instructions on the login screen', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('.install-guide-link') as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('/instrukcja.html');
+  });
+
+  it('links to installation instructions from navigation and notifications', async () => {
+    const profile: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(profile));
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.toggleNotifications();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.main-nav a[href="/instrukcja.html"]')).toBeTruthy();
+    const guide = fixture.nativeElement.querySelector(
+      '.notification-panel a[href="/instrukcja.html"]',
+    ) as HTMLAnchorElement;
+    expect(guide.textContent?.trim()).toBe('Jak włączyć powiadomienia?');
+  });
+
   it('removes displayed-message notifications from live state and ignores late delivery', async () => {
     const profile: Profile = {
       id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
@@ -1272,6 +1302,47 @@ describe('App', () => {
     fixture.componentInstance.setActivePanel('home');
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Inny wpis');
+  });
+
+  it.each([
+    ['POST_LIKED', 'polubił(a) Twój wpis.'],
+    ['COMMENT_LIKED', 'polubił(a) Twój komentarz.'],
+  ] as const)('shows and opens a %s notification', async (type, summary) => {
+    const profile: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const notification: AppNotification = {
+      id: 12, type, user: { ...profile, id: 2, displayName: 'Bea' }, createdAt: profile.createdAt,
+      read: false, friendRequestId: null, conversationId: null, messagePreview: null, postId: 99,
+    };
+    const post: SocialPost = {
+      id: 99, author: profile, content: 'Wpis', imageUrl: null, createdAt: profile.createdAt,
+      updatedAt: profile.createdAt, likeCount: 1, commentCount: 1, likedByCurrentUser: false,
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(profile);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(profile));
+    const api = TestBed.inject(SocialApiService);
+    vi.spyOn(api, 'getProfile').mockReturnValue(of(profile));
+    vi.spyOn(api, 'getNotifications').mockReturnValue(of([notification]));
+    const getPost = vi.spyOn(api, 'getPost').mockReturnValue(of(post));
+    const markRead = vi.spyOn(api, 'markNotificationRead')
+      .mockReturnValue(of({ ...notification, read: true }));
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.componentInstance.toggleNotifications();
+    fixture.detectChanges();
+    const button = fixture.nativeElement.querySelector('.notification-item') as HTMLButtonElement;
+    expect(button.textContent).toContain(`Bea ${summary}`);
+    button.click();
+    fixture.detectChanges();
+    expect(getPost).toHaveBeenCalledWith(99);
+    expect(markRead).toHaveBeenCalledWith(12);
+    expect(fixture.componentInstance.focusedPost()).toEqual(post);
+    expect(fixture.componentInstance.isPostCommentsExpanded(99)).toBe(true);
   });
 
   it('opens a post from a push notification URL', async () => {

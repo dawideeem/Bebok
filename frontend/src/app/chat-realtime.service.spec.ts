@@ -1,0 +1,41 @@
+import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
+import { ChatRealtimeService } from './chat-realtime.service';
+
+const stomp = vi.hoisted(() => ({
+  subscriptions: new Map<string, (frame: { body: string }) => void>(),
+}));
+
+vi.mock('@stomp/stompjs', () => ({
+  Client: class {
+    connected = true;
+    constructor(private readonly config: { onConnect: () => void }) {}
+    activate(): void { this.config.onConnect(); }
+    subscribe(destination: string, handler: (frame: { body: string }) => void): void {
+      stomp.subscriptions.set(destination, handler);
+    }
+    publish(): void {}
+  },
+}));
+
+describe('ChatRealtimeService', () => {
+  it('accepts live post and comment like notifications', async () => {
+    stomp.subscriptions.clear();
+    const service = TestBed.inject(ChatRealtimeService);
+    const received = vi.fn();
+    const onError = vi.fn();
+    service.connect(onError, received, vi.fn(), vi.fn(), vi.fn(), vi.fn());
+    await vi.waitFor(() => expect(stomp.subscriptions.has('/user/queue/notifications')).toBe(true));
+    const deliver = stomp.subscriptions.get('/user/queue/notifications');
+    expect(deliver).toBeDefined();
+    for (const type of ['POST_LIKED', 'COMMENT_LIKED']) {
+      const notification = {
+        id: 1, type, user: { displayName: 'Bea' }, createdAt: '2026-01-01T00:00:00Z',
+        read: false, friendRequestId: null, conversationId: null, messagePreview: null, postId: 42,
+      };
+      deliver?.({ body: JSON.stringify(notification) });
+      expect(received).toHaveBeenCalledWith(notification);
+    }
+    expect(onError).not.toHaveBeenCalled();
+  });
+});

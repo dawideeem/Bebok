@@ -2444,7 +2444,9 @@ export class App {
 
   openNotification(notification: AppNotification): void {
     this.focusedPostRequestId++;
-    if (notification.type !== 'NEW_MESSAGE' && notification.type !== 'NEW_COMMENT') {
+    const opensPost = notification.type === 'NEW_COMMENT' ||
+      notification.type === 'POST_LIKED' || notification.type === 'COMMENT_LIKED';
+    if (notification.type !== 'NEW_MESSAGE' && !opensPost) {
       this.markNotificationRead(notification);
     }
     this.notificationsOpen.set(false);
@@ -2474,7 +2476,7 @@ export class App {
           error: (error: unknown) => this.fail(error),
         });
       }
-    } else if (notification.type === 'NEW_COMMENT') {
+    } else if (opensPost) {
       if (notification.postId != null) {
         this.openPost(notification.postId, notification);
       } else {
@@ -2963,6 +2965,8 @@ export class App {
         notification.type === 'NEW_MESSAGE' ||
         notification.type === 'NEW_POST' ||
         notification.type === 'NEW_COMMENT' ||
+        notification.type === 'POST_LIKED' ||
+        notification.type === 'COMMENT_LIKED' ||
         notification.type === 'CROWN_TRANSFERRED')
     ) {
       this.playNotificationSound();

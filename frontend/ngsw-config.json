@@ -10,6 +10,7 @@
           "/favicon.ico",
           "/index.csr.html",
           "/index.html",
+          "/instrukcja.html",
           "/manifest.webmanifest",
           "/*.css",
           "/*.js"

@@ -136,6 +136,8 @@ function isAppNotification(value: unknown): value is AppNotification {
       notification['type'] === 'NEW_MESSAGE' ||
       notification['type'] === 'NEW_POST' ||
       notification['type'] === 'NEW_COMMENT' ||
+      notification['type'] === 'POST_LIKED' ||
+      notification['type'] === 'COMMENT_LIKED' ||
       notification['type'] === 'CROWN_TRANSFERRED') &&
     typeof notification['createdAt'] === 'string' &&
     typeof notification['read'] === 'boolean' &&

@@ -53,11 +53,13 @@ class NotificationMigrationTest {
 
                 statement.execute("INSERT INTO user_notifications (type, message_id, post_id) "
                         + "VALUES ('CROWN_TRANSFERRED', 10, 42)");
+                statement.execute("INSERT INTO user_notifications (type, post_id) VALUES ('POST_LIKED', 42)");
+                statement.execute("INSERT INTO user_notifications (type, post_id) VALUES ('COMMENT_LIKED', 42)");
                 assertThrows(SQLException.class,
                         () -> statement.execute("INSERT INTO user_notifications (type) VALUES ('INVALID')"));
                 try (var result = statement.executeQuery("SELECT COUNT(*) FROM user_notifications")) {
                     result.next();
-                    assertEquals(2, result.getInt(1));
+                    assertEquals(4, result.getInt(1));
                 }
                 try (var result = statement.executeQuery(
                         "SELECT post_id FROM user_notifications WHERE type = 'CROWN_TRANSFERRED'")) {

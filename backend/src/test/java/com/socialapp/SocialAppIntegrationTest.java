@@ -602,6 +602,61 @@ class SocialAppIntegrationTest {
     }
 
     @Test
+    void notifiesAuthorsOnceForEachNewLikeAndNotForTheirOwnLikes() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var owner = register("like_owner_" + suffix);
+        var liker = register("like_friend_" + suffix);
+        var invitation = mockMutation(HttpMethod.POST, "/api/friend-requests/like_friend_" + suffix, owner, "{}")
+                .andExpect(status().isOk()).andReturn();
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + read(invitation).get("id").asLong()
+                + "/accept", liker, "{}").andExpect(status().isOk());
+
+        var created = mockMultipartMutation(HttpMethod.POST, "/api/posts", owner,
+                Map.of("content", "Wpis"), new MockMultipartFile[0]).andExpect(status().isOk()).andReturn();
+        var postId = read(created).get("id").asLong();
+        var comment = mockMutation(HttpMethod.POST, "/api/posts/" + postId + "/comments", liker,
+                objectMapper.createObjectNode().put("content", "Komentarz").toString())
+                .andExpect(status().isOk()).andReturn();
+        var commentId = read(comment).get("id").asLong();
+        var likerId = users.findByUsernameIgnoreCase("like_friend_" + suffix).orElseThrow().getId();
+        var ownerId = users.findByUsernameIgnoreCase("like_owner_" + suffix).orElseThrow().getId();
+        mockMutation(HttpMethod.DELETE, "/api/users/" + likerId + "/follow", owner, "{}")
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.DELETE, "/api/users/" + ownerId + "/follow", liker, "{}")
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.DELETE, "/api/notifications", owner, "").andExpect(status().isNoContent());
+        mockMutation(HttpMethod.DELETE, "/api/notifications", liker, "").andExpect(status().isNoContent());
+
+        var postLikeUrl = "/api/posts/" + postId + "/like";
+        var commentLikeUrl = "/api/posts/" + postId + "/comments/" + commentId + "/like";
+        mockMutation(HttpMethod.PUT, postLikeUrl, liker, "{}").andExpect(status().isOk());
+        mockMutation(HttpMethod.PUT, postLikeUrl, liker, "{}").andExpect(status().isOk());
+        mockMutation(HttpMethod.PUT, postLikeUrl, owner, "{}").andExpect(status().isOk());
+        var postNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(owner)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(1, read(postNotifications).size());
+        assertEquals("POST_LIKED", read(postNotifications).get(0).get("type").asText());
+        assertEquals(postId, read(postNotifications).get(0).get("postId").asLong());
+        assertEquals("like_friend_" + suffix, read(postNotifications).get(0).get("user").get("username").asText());
+
+        mockMutation(HttpMethod.PUT, commentLikeUrl, owner, "{}").andExpect(status().isOk());
+        mockMutation(HttpMethod.PUT, commentLikeUrl, owner, "{}").andExpect(status().isOk());
+        mockMutation(HttpMethod.PUT, commentLikeUrl, liker, "{}").andExpect(status().isOk());
+        var commentNotifications = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(liker)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(1, read(commentNotifications).size());
+        assertEquals("COMMENT_LIKED", read(commentNotifications).get(0).get("type").asText());
+        assertEquals(postId, read(commentNotifications).get(0).get("postId").asLong());
+        assertEquals("like_owner_" + suffix, read(commentNotifications).get(0).get("user").get("username").asText());
+
+        mockMutation(HttpMethod.DELETE, commentLikeUrl, owner, "").andExpect(status().isOk());
+        mockMutation(HttpMethod.PUT, commentLikeUrl, owner, "{}").andExpect(status().isOk());
+        var afterRelike = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(liker)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(2, read(afterRelike).size());
+    }
+
+    @Test
     void clearsNotificationsOnlyForTheAuthenticatedUser() throws Exception {
         var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         var firstUser = register("first_" + suffix);

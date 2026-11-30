@@ -117,7 +117,11 @@ public class PostService {
     public PostView like(Long postId, UserAccount currentUser) {
         var post = requireVisiblePost(postId, currentUser);
         likes.findByPostAndUser(post, currentUser)
-                .orElseGet(() -> likes.save(new PostLike(post, currentUser)));
+                .orElseGet(() -> {
+                    var like = likes.save(new PostLike(post, currentUser));
+                    notifications.notifyPostLiked(currentUser, post.getAuthor(), post.getId());
+                    return like;
+                });
         return postViews(List.of(post), currentUser).getFirst();
     }
 
@@ -155,7 +159,11 @@ public class PostService {
         requireVisiblePost(postId, currentUser);
         var comment = requireComment(postId, commentId);
         commentLikes.findByCommentAndUser(comment, currentUser)
-                .orElseGet(() -> commentLikes.save(new PostCommentLike(comment, currentUser)));
+                .orElseGet(() -> {
+                    var like = commentLikes.save(new PostCommentLike(comment, currentUser));
+                    notifications.notifyCommentLiked(currentUser, comment.getAuthor(), postId);
+                    return like;
+                });
         return commentViews(List.of(comment), currentUser).getFirst();
     }
 
