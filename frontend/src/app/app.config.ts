@@ -10,6 +10,7 @@ import { routes } from './app.routes';
 import { provideClientHydration } from '@angular/platform-browser';
 import { csrfInterceptor } from './csrf.interceptor';
 import { transientReadRetryInterceptor } from './transient-read-retry.interceptor';
+import { multipartUploadInterceptor } from './multipart-upload.interceptor';
 import { provideServiceWorker } from '@angular/service-worker';
 import { environment } from '../environments/environment';
 
@@ -21,7 +22,12 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideHttpClient(
       withFetch(),
-      withInterceptors([credentialsInterceptor, transientReadRetryInterceptor, csrfInterceptor]),
+      withInterceptors([
+        credentialsInterceptor,
+        transientReadRetryInterceptor,
+        csrfInterceptor,
+        multipartUploadInterceptor,
+      ]),
     ),
     provideRouter(routes),
     provideClientHydration(),
