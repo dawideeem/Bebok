@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, ElementRef, afterRenderEffect, input, output, viewChild } from '@angular/core';
+import { Component, ElementRef, afterRenderEffect, input, output, signal, viewChild } from '@angular/core';
 import { ChatMessage, Profile } from '../social.models';
 import { ProfileAvatar } from '../profile-avatar';
 import { REACTION_EMOJIS } from './chat-ui.constants';
@@ -34,10 +34,15 @@ export class ChatMessageComponent {
   readonly pickerOpen = input(false);
   readonly replyAuthor = input('');
   readonly replyDisabled = input(false);
+  readonly swipeOffset = signal(0);
+  readonly swiping = signal(false);
+  readonly swipeReady = signal(false);
   private readonly scratchCanvas = viewChild<ElementRef<HTMLCanvasElement>>('scratchCanvas');
   private scratchPoints: ScratchPoint[] = [];
   private scratchPointerActive = false;
   private lastScratchEmission = 0;
+  private swipe: { pointerId: number; x: number; y: number; active: boolean } | null = null;
+  private suppressSwipeClick = false;
 
   readonly profileOpened = output<Profile>();
   readonly metaToggled = output<Event>();
@@ -58,6 +63,72 @@ export class ChatMessageComponent {
       this.loadScratchPoints(message.scratchPath);
       this.renderScratch(canvas);
     });
+  }
+
+  onBubblePointerDown(event: PointerEvent): void {
+    this.suppressSwipeClick = false;
+    if (this.replyDisabled() || !event.isPrimary || event.pointerType !== 'touch'
+        || (event.target instanceof Element && event.target.closest('audio, canvas, button, a, input'))) {
+      return;
+    }
+    this.swipe = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false };
+  }
+
+  onBubblePointerMove(event: PointerEvent): void {
+    const swipe = this.swipe;
+    if (!swipe || swipe.pointerId !== event.pointerId) return;
+    if (this.replyDisabled()) {
+      this.resetSwipe();
+      return;
+    }
+    const dx = event.clientX - swipe.x;
+    const dy = event.clientY - swipe.y;
+    const distance = this.mine() ? -dx : dx;
+    if (!swipe.active) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+        this.resetSwipe();
+        return;
+      }
+      if (distance < -10) {
+        this.resetSwipe();
+        return;
+      }
+      if (distance < 10 || distance <= Math.abs(dy)) return;
+      swipe.active = true;
+      this.swiping.set(true);
+    }
+    const offset = Math.min(72, Math.max(0, distance));
+    this.swipeOffset.set(this.mine() ? -offset : offset);
+    this.swipeReady.set(offset >= 56);
+  }
+
+  onBubblePointerUp(event: PointerEvent): void {
+    const swipe = this.swipe;
+    if (!swipe || swipe.pointerId !== event.pointerId) return;
+    const shouldReply = swipe.active && this.swipeReady() && !this.replyDisabled();
+    this.suppressSwipeClick = swipe.active;
+    this.resetSwipe();
+    if (shouldReply) this.replyRequested.emit();
+  }
+
+  onBubblePointerCancel(event: PointerEvent): void {
+    if (this.swipe?.pointerId === event.pointerId) this.resetSwipe();
+  }
+
+  onBubbleClick(event: MouseEvent): void {
+    if (this.suppressSwipeClick && event.detail !== 0) {
+      this.suppressSwipeClick = false;
+      event.preventDefault();
+      return;
+    }
+    this.metaToggled.emit(event);
+  }
+
+  private resetSwipe(): void {
+    this.swipe = null;
+    this.swiping.set(false);
+    this.swipeReady.set(false);
+    this.swipeOffset.set(0);
   }
 
   onScratchStart(event: PointerEvent): void {

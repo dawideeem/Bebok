@@ -48,6 +48,43 @@
   color: var(--bebok-ink);
   cursor: pointer;
   box-shadow: 0 2px 6px var(--bebok-shadow);
+  touch-action: pan-y pinch-zoom;
+  transition: transform 160ms ease;
+}
+
+.message-bubble.swiping {
+  transition: none;
+}
+
+.swipe-reply-indicator {
+  position: absolute;
+  top: 50%;
+  left: -1.9rem;
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bebok-surface-soft);
+  color: var(--bebok-muted);
+  opacity: 0;
+  transform: translateY(-50%) scale(0.8);
+  transition: opacity 120ms ease, transform 120ms ease;
+  pointer-events: none;
+}
+
+:host(.mine) .swipe-reply-indicator {
+  right: -1.9rem;
+  left: auto;
+}
+
+.swipe-reply-indicator.visible {
+  opacity: 1;
+}
+
+.swipe-reply-indicator.ready {
+  color: var(--bebok-purple);
+  transform: translateY(-50%) scale(1);
 }
 
 .message-bubble:focus-visible {
@@ -118,7 +155,6 @@
   justify-content: flex-end;
   align-items: center;
   gap: 0.4rem;
-  padding-right: 3.8rem;
   color: var(--bebok-muted);
   font-size: 0.68rem;
 }
@@ -139,25 +175,15 @@
 }
 
 .message-actions {
-  position: absolute;
-  right: 0;
-  bottom: -0.55rem;
-  left: 0;
-  display: flex;
+  position: relative;
   min-height: 2rem;
-  justify-content: flex-end;
-  pointer-events: none;
+  justify-content: flex-start;
+  margin: 0.25rem 0.2rem 0;
   z-index: 2;
 }
 
-.message-reply-toggle,
-.message-reaction-toggle,
-.message-reaction-picker {
-  pointer-events: auto;
-}
-
-.message-reaction-toggle {
-  margin-right: -0.65rem;
+:host(.mine) .message-actions {
+  justify-content: flex-end;
 }
 
 .message-reactions {
@@ -192,7 +218,6 @@
   opacity: 0.6;
 }
 
-.message-reply-toggle,
 .message-reaction-toggle {
   display: grid;
   width: 2rem;
@@ -209,8 +234,14 @@
 }
 
 .message-reply-toggle {
+  padding: 0.25rem 0.5rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: var(--bebok-surface-soft);
+  color: var(--bebok-muted);
+  cursor: pointer;
   font: inherit;
-  font-size: 1.2rem;
+  font-size: 0.8rem;
 }
 
 .message-reply-toggle:hover,
@@ -280,4 +311,11 @@
   width: 2rem;
   height: 2rem;
   flex: 0 0 2rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-bubble,
+  .swipe-reply-indicator {
+    transition: none;
+  }
 }

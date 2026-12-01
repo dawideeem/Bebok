@@ -25,13 +25,20 @@
   @if (group() && !mine() && firstInRun()) {
     <span class="message-author-name">{{ senderDisplayName() }}</span>
   }
+  <span class="swipe-reply-indicator" [class.visible]="swiping()" [class.ready]="swipeReady()" aria-hidden="true">↩</span>
   <div
     class="message-bubble"
     [class.audio-message]="!!message().audioUrl"
+    [class.swiping]="swiping()"
+    [style.transform]="'translateX(' + swipeOffset() + 'px)'"
     [attr.role]="message().audioUrl ? 'group' : 'button'"
     tabindex="0"
     [attr.aria-expanded]="expanded()"
-    (click)="metaToggled.emit($event)"
+    (pointerdown)="onBubblePointerDown($event)"
+    (pointermove)="onBubblePointerMove($event)"
+    (pointerup)="onBubblePointerUp($event)"
+    (pointercancel)="onBubblePointerCancel($event)"
+    (click)="onBubbleClick($event)"
     (keydown.enter)="metaToggled.emit($event)"
     (keydown.space)="metaToggled.emit($event)"
   >
@@ -40,6 +47,7 @@
         <strong>{{ replyAuthor() }}</strong>
         <span>{{ reply.preview }}</span>
       </div>
+
     }
     @if (message().imageUrl) {
       <img
@@ -104,17 +112,18 @@
       }
     </div>
   }
-  @if (showActions()) {
+  @if (expanded() || message().scratchCovered || (showActions() && (!currentUserReacted() || pickerOpen()))) {
     <div class="message-actions">
-      <button
-        class="message-reply-toggle"
-        type="button"
-        aria-label="Odpowiedz na wiadomość"
-        title="Odpowiedz"
-        [disabled]="replyDisabled()"
-        (click)="replyRequested.emit()"
-      >↩</button>
-      @if (!currentUserReacted()) {
+      @if (expanded() || message().scratchCovered) {
+        <button
+          class="message-reply-toggle"
+          type="button"
+          aria-label="Odpowiedz na wiadomość"
+          [disabled]="replyDisabled()"
+          (click)="replyRequested.emit()"
+        >↩ Odpowiedz</button>
+      }
+      @if (showActions() && !currentUserReacted()) {
         <button
           class="message-reaction-toggle"
           type="button"

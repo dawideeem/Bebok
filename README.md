@@ -12,6 +12,8 @@ Bebook is an early social app MVP built with Angular 22, Angular Material, Java 
 - Installable PWA with opt-in Web Push alerts for incoming chat messages and activity from followed users.
 - Voice messages in one-to-one and group chats, recorded in the browser up to two minutes and 5 MB.
 - Replies to text, photo and voice messages show a short quote; anonymous senders and hidden scratch content remain private.
+- Reply to a message by swiping it toward the center on touch screens, or by expanding it and
+  choosing “Odpowiedz”. Scratch messages keep a separate reply button so scratching still works.
 - Search each conversation's message history by text, or filter for photos. Scratch messages are excluded from search.
 - Group albums show conversation photos in a paginated gallery, excluding scratch messages.
 - Private events are separate from chats: organizers can choose a date, place and cover, invite

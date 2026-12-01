@@ -167,6 +167,8 @@ describe('App', () => {
     realtime.messages.set([original]);
     fixture.detectChanges();
 
+    (fixture.nativeElement.querySelector('.message-bubble') as HTMLElement).click();
+    fixture.detectChanges();
     (fixture.nativeElement.querySelector('[aria-label="Odpowiedz na wiadomość"]') as HTMLButtonElement).click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.reply-composer-preview')?.textContent).toContain('Bea');
