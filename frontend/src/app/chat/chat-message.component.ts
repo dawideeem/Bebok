@@ -99,7 +99,7 @@ export class ChatMessageComponent {
     }
     const offset = Math.min(72, Math.max(0, distance));
     this.swipeOffset.set(this.mine() ? -offset : offset);
-    this.swipeReady.set(offset >= 56);
+    this.swipeReady.set(offset >= 44);
   }
 
   onBubblePointerUp(event: PointerEvent): void {

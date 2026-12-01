@@ -313,6 +313,15 @@
   flex: 0 0 2rem;
 }
 
+@media (max-width: 760px) {
+  .message-reaction-picker {
+    max-width: min(14rem, calc(100vw - 5rem));
+  }
+  .message-reaction-picker-options {
+    flex-wrap: wrap;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .message-bubble,
   .swipe-reply-indicator {

@@ -80,6 +80,25 @@ describe('ChatMessageComponent reply gestures', () => {
     expect(reply).toHaveBeenCalledTimes(1);
   });
 
+  it('accepts a 44px inward swipe but not a shorter one', () => {
+    const fixture = TestBed.createComponent(ChatMessageComponent);
+    fixture.componentRef.setInput('message', message);
+    fixture.componentRef.setInput('senderDisplayName', 'Znajomy');
+    const reply = vi.fn();
+    fixture.componentInstance.replyRequested.subscribe(reply);
+    fixture.detectChanges();
+    const bubble = fixture.nativeElement.querySelector('.message-bubble') as HTMLElement;
+
+    pointer(bubble, 'pointerdown', 20, 20);
+    pointer(bubble, 'pointermove', 63, 24);
+    pointer(bubble, 'pointerup', 63, 24);
+    expect(reply).not.toHaveBeenCalled();
+    pointer(bubble, 'pointerdown', 20, 20);
+    pointer(bubble, 'pointermove', 64, 24);
+    pointer(bubble, 'pointerup', 64, 24);
+    expect(reply).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps an accessible reply action outside the bubble and does not swipe native audio controls', () => {
     const fixture = TestBed.createComponent(ChatMessageComponent);
     fixture.componentRef.setInput('message', { ...message, audioUrl: '/audio' });
