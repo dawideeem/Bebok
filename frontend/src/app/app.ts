@@ -52,6 +52,7 @@ import {
   SocialPost,
   GroupChangeEvent,
   GroupChangeProposal,
+  GroupCardStatus,
 } from './social.models';
 
 type Panel = 'home' | 'chat' | 'people' | 'profile' | 'settings' | 'admin';
@@ -122,6 +123,28 @@ export class App {
   readonly selectedGroupMemberIds = signal<Set<number>>(new Set());
   readonly groupSettingsOpen = signal(false);
   readonly groupChangeProposals = signal<GroupChangeProposal[]>([]);
+  readonly groupCards = signal<GroupCardStatus[]>([]);
+  readonly groupCardsLoaded = signal(false);
+  readonly groupCardsError = signal(false);
+  private groupCardsRevision = 0;
+  private readonly blockedDrafts = new Map<number, string>();
+  readonly cardClock = signal(Date.now());
+  readonly ownCardStatus = computed(() =>
+    this.groupCards().find((card) => card.userId === this.auth.currentUser()?.id),
+  );
+  readonly chatBlocked = computed(() => {
+    if (!this.selectedConversation()?.group) return false;
+    if (!this.groupCardsLoaded()) return true;
+    const until = this.ownCardStatus()?.blockedUntil;
+    return !!until && Date.parse(until) > this.cardClock();
+  });
+  readonly cardCountdown = computed(() => {
+    const until = this.ownCardStatus()?.blockedUntil;
+    if (!until) return null;
+    const seconds = Math.max(0, Math.ceil((Date.parse(until) - this.cardClock()) / 1000));
+    const minutes = Math.floor(seconds / 60).toString().padStart(2, '0');
+    return `${minutes}:${(seconds % 60).toString().padStart(2, '0')}`;
+  });
   readonly proposingGroupChange = signal(false);
   readonly scratchMessageMode = signal(false);
   readonly anonymousMessageMode = signal(false);
@@ -422,6 +445,49 @@ export class App {
       if (event) {
         this.handleGroupSettingsEvent(event);
       }
+    });
+    effect(() => {
+      const events = this.realtime.groupCardEvents();
+      if (!events.length) return;
+      for (const event of events) {
+        if (this.selectedConversation()?.id === event.conversationId) {
+          this.groupCardsRevision++;
+          this.updateCardStatus(event.status);
+        }
+      }
+      this.realtime.groupCardEvents.set([]);
+    });
+    effect(() => {
+      const messages = this.realtime.blockedMessages();
+      if (!messages.length) return;
+      for (const message of [...messages].reverse()) {
+        if (this.selectedConversation()?.id === message.conversationId) {
+          this.restoreBlockedDraft(message.content);
+          this.loadGroupCards(message.conversationId);
+        } else {
+          const previous = this.blockedDrafts.get(message.conversationId);
+          this.blockedDrafts.set(message.conversationId,
+            previous ? `${message.content}\n${previous}` : message.content);
+        }
+      }
+      this.realtime.blockedMessages.set([]);
+    });
+    effect((onCleanup) => {
+      const until = this.ownCardStatus()?.blockedUntil;
+      if (!until) return;
+      const end = Date.parse(until);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const tick = () => {
+        const now = Date.now();
+        this.cardClock.set(now);
+        const remaining = end - now;
+        if (remaining > 0) timer = setTimeout(tick, Math.min(1000, remaining));
+      };
+      tick();
+      onCleanup(() => clearTimeout(timer));
+    });
+    effect(() => {
+      if (this.chatBlocked() && this.recordingVoice()) this.cancelVoiceRecording();
     });
     afterNextRender(() => {
       const updateVisibility = () =>
@@ -1572,6 +1638,7 @@ export class App {
         const selectedConversation = this.selectedConversation();
         if (selectedConversation && deletedConversationIds.has(selectedConversation.id)) {
           this.selectedConversation.set(null);
+          this.blockedDrafts.delete(selectedConversation.id);
           this.realtime.messages.set([]);
         } else if (selectedConversation?.group) {
           this.selectedConversation.set({
@@ -1774,6 +1841,8 @@ export class App {
         return 'Nowa nazwa grupy';
       case 'GROUP_PHOTO':
         return 'Nowe zdjęcie grupy';
+      case 'YELLOW_CARD':
+        return 'Żółta kartka';
       case 'CROWN_TITLE':
         return 'Nowy tytuł korony';
     }
@@ -1806,6 +1875,16 @@ export class App {
     this.mobileConversationListOpen.set(false);
     this.conversationSelectionVersion.update((version) => version + 1);
     this.selectedConversation.set(conversation);
+    const blockedDraft = this.blockedDrafts.get(conversation.id);
+    if (blockedDraft) {
+      this.restoreBlockedDraft(blockedDraft);
+      this.blockedDrafts.delete(conversation.id);
+    }
+    this.groupCards.set([]);
+    this.groupCardsRevision++;
+    this.groupCardsError.set(false);
+    this.groupCardsLoaded.set(!conversation.group);
+    this.cardClock.set(Date.now());
     this.messageMetaOverrides.set(new Map());
     this.shouldStickToMessageBottom = true;
     this.messageHistoryRequestId++;
@@ -1834,9 +1913,52 @@ export class App {
     });
     if (conversation.group) {
       this.loadGroupChangeProposals(conversation.id);
+      this.loadGroupCards(conversation.id);
     } else {
       this.groupChangeProposals.set([]);
     }
+  }
+
+  loadGroupCards(conversationId: number): void {
+    const revision = this.groupCardsRevision;
+    this.groupCardsError.set(false);
+    this.api.getGroupCards(conversationId).subscribe({
+      next: (cards) => {
+        if (this.selectedConversation()?.id === conversationId) {
+          if (revision !== this.groupCardsRevision) {
+            this.loadGroupCards(conversationId);
+            return;
+          }
+          this.groupCards.set(cards);
+          this.groupCardsLoaded.set(true);
+          this.cardClock.set(Date.now());
+        }
+      },
+      error: (error: unknown) => {
+        if (this.selectedConversation()?.id === conversationId) this.groupCardsError.set(true);
+        this.fail(error);
+      },
+    });
+  }
+
+  giveGroupCard(userId: number): void {
+    const conversation = this.selectedConversation();
+    if (!conversation?.group || this.proposingGroupChange()) return;
+    const participant = conversation.participants?.find((person) => person.id === userId);
+    if (!participant || !this.document.defaultView?.confirm(
+      `Zaproponować żółtą kartkę dla ${participant.displayName}?`,
+    )) return;
+    this.proposeGroupChange('YELLOW_CARD', 'Żółta kartka', userId);
+  }
+
+  private updateCardStatus(card: GroupCardStatus): void {
+    this.groupCards.update((cards) => [...cards.filter((item) => item.userId !== card.userId), card]);
+    this.cardClock.set(Date.now());
+  }
+
+  private restoreBlockedDraft(content: string): void {
+    const control = this.messageForm.controls.content;
+    control.setValue(control.value ? `${content}\n${control.value}` : content);
   }
 
   showConversationList(): void {
@@ -1879,6 +2001,9 @@ export class App {
     this.api.proposeGroupChange(conversation.id, type, value.trim(), targetUserId).subscribe({
       next: (proposal) => {
         this.upsertGroupChangeProposal(proposal);
+        if (type === 'YELLOW_CARD' && this.selectedConversation()?.id === conversation.id) {
+          this.groupSettingsOpen.set(false);
+        }
         this.proposingGroupChange.set(false);
       },
       error: (error: unknown) => {
@@ -1952,7 +2077,9 @@ export class App {
       this.upsertGroupChangeProposal(event.proposal);
     }
     if (event.proposal.status === 'APPROVED') {
-      this.successMessage.set('Zmiana grupy została zatwierdzona.');
+      this.successMessage.set(event.proposal.type === 'YELLOW_CARD'
+        ? 'Żółta kartka została zatwierdzona.'
+        : 'Zmiana grupy została zatwierdzona.');
       this.api.getConversations().subscribe({
         next: (conversations) => {
           const refreshedConversations = conversations.map((conversation) =>
@@ -2000,6 +2127,7 @@ export class App {
     const content = this.messageForm.controls.content.value.trim();
     if (
       !conversation ||
+      this.chatBlocked() ||
       !content ||
       this.messageForm.invalid ||
       this.recordingVoice() ||
@@ -2607,6 +2735,8 @@ export class App {
         if (this.realtimeHasConnected) {
           this.refreshSelectedConversationMessages();
           this.loadNotifications();
+          const conversation = this.selectedConversation();
+          if (conversation?.group) this.loadGroupCards(conversation.id);
         }
         this.realtimeHasConnected = true;
       },
@@ -2885,6 +3015,7 @@ export class App {
     this.postLikersLoading.set(new Set());
     this.cancelPostEdit();
     this.selectedConversation.set(null);
+    this.blockedDrafts.clear();
     this.notifications.set([]);
     this.removedNotificationIds.clear();
     this.notificationsOpen.set(false);

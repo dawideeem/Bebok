@@ -18,11 +18,16 @@ import {
   Profile,
   SocialPost,
   GroupChangeProposal,
+  GroupCardStatus,
 } from './social.models';
 
 @Injectable({ providedIn: 'root' })
 export class SocialApiService {
   private readonly http = inject(HttpClient);
+
+  getGroupCards(conversationId: number): Observable<GroupCardStatus[]> {
+    return this.http.get<GroupCardStatus[]>(`/api/chats/${conversationId}/cards`);
+  }
 
   getProfile(): Observable<Profile> {
     return this.http.get<Profile>('/api/profile');

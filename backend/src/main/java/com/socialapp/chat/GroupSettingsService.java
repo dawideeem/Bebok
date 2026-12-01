@@ -20,6 +20,7 @@ public class GroupSettingsService {
     private final GroupNicknameRepository nicknames;
     private final ChatImageStorageService images;
     private final UserRepository users;
+    private final GroupCardService cards;
 
     public GroupSettingsService(
             ConversationRepository conversations,
@@ -27,34 +28,39 @@ public class GroupSettingsService {
             GroupChangeVoteRepository votes,
             GroupNicknameRepository nicknames,
             ChatImageStorageService images,
-            UserRepository users) {
+            UserRepository users,
+            GroupCardService cards) {
         this.conversations = conversations;
         this.proposals = proposals;
         this.votes = votes;
         this.nicknames = nicknames;
         this.images = images;
         this.users = users;
+        this.cards = cards;
     }
 
     @Transactional
     public GroupChangeProposal create(
             Long conversationId, GroupChangeProposal.Type type, Long targetUserId,
             String value, UserAccount user) {
-        var conversation = requireGroup(conversationId, user);
+        var conversation = requireLockedGroup(conversationId, user);
         if (type == GroupChangeProposal.Type.GROUP_PHOTO) {
             throw new IllegalArgumentException("Zdjęcie grupy wymaga przesłania pliku");
         }
         ensureNoPendingProposal(conversation, user, type);
-        var normalized = normalize(type, value);
+        var normalized = type == GroupChangeProposal.Type.YELLOW_CARD ? "Żółta kartka" : normalize(type, value);
         UserAccount target = null;
-        if (type == GroupChangeProposal.Type.NICKNAME) {
+        if (type == GroupChangeProposal.Type.NICKNAME || type == GroupChangeProposal.Type.YELLOW_CARD) {
             if (targetUserId == null) {
-                throw new IllegalArgumentException("Wybierz osobę, której pseudonim chcesz zmienić");
+                throw new IllegalArgumentException("Wybierz osobę, której dotyczy propozycja");
             }
             target = users.findById(targetUserId)
                     .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono użytkownika"));
             if (!conversation.includes(target)) {
                 throw new IllegalArgumentException("Wybrana osoba nie należy do tej grupy");
+            }
+            if (type == GroupChangeProposal.Type.YELLOW_CARD) {
+                cards.validateProposal(conversationId, targetUserId, user);
             }
             ensureNoPendingProposal(conversation, user, type, target.getId());
         }
@@ -84,7 +90,7 @@ public class GroupSettingsService {
     @Transactional
     public GroupChangeProposal vote(Long conversationId, Long proposalId, boolean approved, UserAccount user)
             throws IOException {
-        var conversation = requireGroup(conversationId, user);
+        var conversation = requireLockedGroup(conversationId, user);
         var proposal = proposals.findById(proposalId)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono propozycji"));
         if (!proposal.getConversation().getId().equals(conversationId) || !proposal.isPending()) {
@@ -148,6 +154,12 @@ public class GroupSettingsService {
             }
             case GROUP_NAME -> conversation.setName(value);
             case CROWN_TITLE -> conversation.setCrownTitle(value);
+            case YELLOW_CARD -> {
+                if (proposal.getTargetUser() == null) {
+                    throw new IllegalArgumentException("Brakuje osoby docelowej kartki");
+                }
+                cards.give(conversation.getId(), proposal.getTargetUser().getId(), proposal.getProposer());
+            }
             case GROUP_PHOTO -> {
                 var previous = conversation.getGroupPhotoPath();
                 conversation.setGroupPhotoPath(value);
@@ -162,6 +174,16 @@ public class GroupSettingsService {
     private Conversation requireGroup(Long conversationId, UserAccount user) {
         var conversation = conversations.findById(conversationId)
                 .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono rozmowy"));
+        return requireGroup(conversation, user);
+    }
+
+    private Conversation requireLockedGroup(Long conversationId, UserAccount user) {
+        var conversation = conversations.findLockedById(conversationId)
+                .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono rozmowy"));
+        return requireGroup(conversation, user);
+    }
+
+    private Conversation requireGroup(Conversation conversation, UserAccount user) {
         if (!conversation.isGroup() || !conversation.includes(user)) {
             throw new IllegalArgumentException("Ustawienia są dostępne tylko dla uczestników grupy");
         }
@@ -174,7 +196,8 @@ public class GroupSettingsService {
                         conversation, GroupChangeProposal.Status.PENDING).stream()
                 .anyMatch(proposal -> proposal.getType() == type
                                 && proposal.getProposer().getId().equals(user.getId())
-                                && type != GroupChangeProposal.Type.NICKNAME);
+                                && type != GroupChangeProposal.Type.NICKNAME
+                                && type != GroupChangeProposal.Type.YELLOW_CARD);
         if (exists) {
             throw new IllegalArgumentException("Masz już aktywną propozycję tego typu");
         }

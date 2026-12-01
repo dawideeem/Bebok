@@ -72,6 +72,34 @@
         </div>
       }
     </details>
+    <details class="group-nickname-list">
+      <summary>Żółte i czerwone kartki</summary>
+      <p>
+        Żółta kartka blokuje wysyłanie na 5 minut. Trzy żółte zamieniają się w czerwoną
+        i blokują na godzinę; dwie czerwone blokują na dobę. Kartki wygasają po 30 dniach.
+        Kartka wymaga takiego samego głosowania jak zmiany grupy.
+        Możesz zaproponować tej samej osobie jedną zatwierdzoną kartkę na 24 godziny.
+        Blokada dotyczy tylko tej grupy.
+      </p>
+      @for (participant of conversation().participants ?? []; track participant.id) {
+        <div class="group-nickname-row">
+          <span>
+            {{ participant.displayName }}
+            @for (card of app().groupCards(); track card.userId) {
+              @if (card.userId === participant.id) {
+                · 🟨 {{ card.yellowCards }} · 🟥 {{ card.redCards }}
+              }
+            }
+          </span>
+          @if (participant.id !== app().auth.currentUser()?.id) {
+            <button type="button" [disabled]="app().proposingGroupChange() || !app().groupCardsLoaded()"
+                    (click)="app().giveGroupCard(participant.id)">
+              Zaproponuj żółtą kartkę
+            </button>
+          }
+        </div>
+      }
+    </details>
   </section>
 }
 @if (!app().groupSettingsOpen() && app().groupChangeProposals().length) {

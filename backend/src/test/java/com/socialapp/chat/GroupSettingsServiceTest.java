@@ -25,8 +25,9 @@ class GroupSettingsServiceTest {
     private final GroupNicknameRepository nicknames = mock(GroupNicknameRepository.class);
     private final ChatImageStorageService images = mock(ChatImageStorageService.class);
     private final UserRepository users = mock(UserRepository.class);
+    private final GroupCardService cards = mock(GroupCardService.class);
     private final GroupSettingsService service =
-            new GroupSettingsService(conversations, proposals, votes, nicknames, images, users);
+            new GroupSettingsService(conversations, proposals, votes, nicknames, images, users, cards);
 
     @Test
     void firstPeerApprovalAppliesNicknameProposal() throws Exception {
@@ -38,7 +39,7 @@ class GroupSettingsServiceTest {
         ReflectionTestUtils.setField(conversation, "id", 7L);
         var proposal = new GroupChangeProposal(
                 conversation, proposer, proposer, GroupChangeProposal.Type.NICKNAME, "Mistrz");
-        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        when(conversations.findLockedById(7L)).thenReturn(Optional.of(conversation));
         when(proposals.findById(10L)).thenReturn(Optional.of(proposal));
         when(votes.findByProposalAndUser(proposal, approver)).thenReturn(Optional.empty());
         var approval = new GroupChangeVote(proposal, approver, true);
@@ -64,7 +65,7 @@ class GroupSettingsServiceTest {
         ReflectionTestUtils.setField(conversation, "id", 7L);
         var proposal = new GroupChangeProposal(
                 conversation, proposer, null, GroupChangeProposal.Type.GROUP_NAME, "Nowa nazwa");
-        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        when(conversations.findLockedById(7L)).thenReturn(Optional.of(conversation));
         when(proposals.findById(10L)).thenReturn(Optional.of(proposal));
 
         assertThrows(
@@ -85,7 +86,7 @@ class GroupSettingsServiceTest {
         var proposal = new GroupChangeProposal(
                 conversation, proposer, proposer, GroupChangeProposal.Type.NICKNAME, "Mistrz");
         var approvals = new ArrayList<GroupChangeVote>();
-        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        when(conversations.findLockedById(7L)).thenReturn(Optional.of(conversation));
         when(proposals.findById(10L)).thenReturn(Optional.of(proposal));
         when(votes.findByProposalAndUser(proposal, first)).thenReturn(Optional.empty());
         when(votes.findByProposalAndUser(proposal, second)).thenReturn(Optional.empty());

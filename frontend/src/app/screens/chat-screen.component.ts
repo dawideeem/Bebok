@@ -1,4 +1,4 @@
-import { DOCUMENT } from '@angular/common';
+import { DatePipe, DOCUMENT } from '@angular/common';
 import {
   Component,
   DestroyRef,
@@ -21,6 +21,7 @@ import { GroupSettingsPanelComponent } from './group-settings-panel.component';
 @Component({
   selector: 'app-chat-screen',
   imports: [
+    DatePipe,
     MatButtonModule,
     ReactiveFormsModule,
     ProfileAvatar,

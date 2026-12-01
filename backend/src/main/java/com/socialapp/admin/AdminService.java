@@ -10,6 +10,7 @@ import com.socialapp.chat.ChatMessageReadReceiptRepository;
 import com.socialapp.chat.ChatMessageRepository;
 import com.socialapp.chat.Conversation;
 import com.socialapp.chat.ConversationRepository;
+import com.socialapp.chat.GroupCardRepository;
 import com.socialapp.friends.FriendshipRepository;
 import com.socialapp.follow.UserFollowRepository;
 import com.socialapp.notifications.PushSubscriptionRepository;
@@ -44,6 +45,7 @@ public class AdminService {
     private final UserNotificationRepository notifications;
     private final PushSubscriptionRepository subscriptions;
     private final ConversationRepository conversations;
+    private final GroupCardRepository groupCards;
     private final ChatMessageRepository messages;
     private final ChatMessageReactionRepository reactions;
     private final ChatMessageReadReceiptRepository readReceipts;
@@ -64,6 +66,7 @@ public class AdminService {
             UserNotificationRepository notifications,
             PushSubscriptionRepository subscriptions,
             ConversationRepository conversations,
+            GroupCardRepository groupCards,
             ChatMessageRepository messages,
             ChatMessageReactionRepository reactions,
             ChatMessageReadReceiptRepository readReceipts,
@@ -82,6 +85,7 @@ public class AdminService {
         this.notifications = notifications;
         this.subscriptions = subscriptions;
         this.conversations = conversations;
+        this.groupCards = groupCards;
         this.messages = messages;
         this.reactions = reactions;
         this.readReceipts = readReceipts;
@@ -135,6 +139,7 @@ public class AdminService {
         postCommentLikes.deleteByUser(target);
         deleteCommentsByAuthor(target);
         deleteConversations(target);
+        groupCards.deleteByRecipientIdOrIssuerId(userId, userId);
         friendships.deleteByRequesterOrRecipient(target, target);
         follows.deleteByFollowerOrFollowed(target, target);
         notifications.deleteByRecipientOrActor(target, target);
@@ -224,6 +229,7 @@ public class AdminService {
                 .map(Conversation::getId)
                 .toList();
         if (!deletedConversationIds.isEmpty()) {
+            groupCards.deleteByConversationIdIn(deletedConversationIds);
             notifications.deleteByConversationIdIn(deletedConversationIds);
             conversations.deleteAll(conversationsToDelete);
         }

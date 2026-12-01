@@ -8,6 +8,7 @@ import {
   MessageReaction,
   PresenceUpdate,
   GroupChangeEvent,
+  GroupCardEvent,
 } from './social.models';
 
 function readGroupChangeEvent(frame: IMessage): GroupChangeEvent | null {
@@ -164,6 +165,8 @@ export class ChatRealtimeService {
   readonly typingStatuses = signal<ChatTypingStatus[]>([]);
   readonly connectionState = signal<'disconnected' | 'connecting' | 'connected'>('disconnected');
   readonly groupSettingsEvent = signal<GroupChangeEvent | null>(null);
+  readonly groupCardEvents = signal<GroupCardEvent[]>([]);
+  readonly blockedMessages = signal<{ conversationId: number; content: string }[]>([]);
   private client?: Client;
   private connectionPromise?: Promise<void>;
   private activeConversationId: number | null = null;
@@ -238,6 +241,14 @@ export class ChatRealtimeService {
                 typeof body.message === 'string'
               ) {
                 onError(body.message);
+                if ('conversationId' in body && typeof body.conversationId === 'number' &&
+                    'unsentContent' in body && typeof body.unsentContent === 'string') {
+                  const blockedMessage = {
+                    conversationId: body.conversationId,
+                    content: body.unsentContent,
+                  };
+                  this.blockedMessages.update((messages) => [...messages, blockedMessage]);
+                }
               }
             } catch {
               onError('Nie udało się przetworzyć odpowiedzi czatu');
@@ -281,6 +292,33 @@ export class ChatRealtimeService {
             const event = readGroupChangeEvent(frame);
             if (event) {
               this.groupSettingsEvent.set(event);
+            }
+          });
+          this.client?.subscribe('/user/queue/group-cards', (frame) => {
+            try {
+              const event: unknown = JSON.parse(frame.body);
+              if (!event || typeof event !== 'object' || !('conversationId' in event)
+                  || typeof event.conversationId !== 'number' || !('status' in event)
+                  || !event.status || typeof event.status !== 'object'
+                  || !('userId' in event.status) || typeof event.status.userId !== 'number'
+                  || !('yellowCards' in event.status) || typeof event.status.yellowCards !== 'number'
+                  || !('redCards' in event.status) || typeof event.status.redCards !== 'number'
+                  || !('blockedUntil' in event.status)
+                  || (event.status.blockedUntil !== null && typeof event.status.blockedUntil !== 'string')) {
+                throw new Error('Nieprawidłowa aktualizacja kartek');
+              }
+              const cardEvent = {
+                conversationId: event.conversationId,
+                status: {
+                  userId: event.status.userId,
+                  yellowCards: event.status.yellowCards,
+                  redCards: event.status.redCards,
+                  blockedUntil: event.status.blockedUntil,
+                },
+              };
+              this.groupCardEvents.update((events) => [...events, cardEvent]);
+            } catch {
+              onError('Nie udało się przetworzyć aktualizacji kartek');
             }
           });
           this.client?.publish({ destination: '/app/presence.sync', body: '{}' });

@@ -16,4 +16,8 @@ public record GroupChangeProposalView(
         long approvals,
         long rejections,
         Boolean ownVote) {
+    public GroupChangeProposalView withoutOwnVote() {
+        return new GroupChangeProposalView(id, type, status, proposedValue, photoUrl, proposer,
+                targetUser, createdAt, approvals, rejections, null);
+    }
 }

@@ -42,13 +42,14 @@ public class ChatService {
     private final ChatAudioStorageService audio;
     private final UserPresenceService presence;
     private final GroupNicknameRepository groupNicknames;
+    private final GroupCardService groupCards;
 
     public ChatService(ConversationRepository conversations, ChatMessageRepository messages,
                        ChatMessageReactionRepository messageReactions,
                        ChatMessageReadReceiptRepository readReceipts,
                        FriendshipRepository friendships, UserRepository users, UserNotificationService notifications,
                        ChatImageStorageService images, ChatAudioStorageService audio, UserPresenceService presence,
-                       GroupNicknameRepository groupNicknames) {
+                       GroupNicknameRepository groupNicknames, GroupCardService groupCards) {
         this.conversations = conversations;
         this.messages = messages;
         this.messageReactions = messageReactions;
@@ -60,6 +61,7 @@ public class ChatService {
         this.audio = audio;
         this.presence = presence;
         this.groupNicknames = groupNicknames;
+        this.groupCards = groupCards;
     }
 
     @Transactional
@@ -162,6 +164,7 @@ public class ChatService {
     public MessageView send(SendMessageRequest request, UserAccount sender) {
         var conversation = requireConversation(request.conversationId(), sender);
         ensureConversationFriends(conversation, sender);
+        groupCards.ensureCanSend(conversation, sender);
         var content = request.content().trim();
         if (content.isEmpty()) {
             throw new IllegalArgumentException("Wiadomość nie może być pusta");
@@ -191,6 +194,7 @@ public class ChatService {
             throws IOException {
         var conversation = requireConversation(conversationId, sender);
         ensureConversationFriends(conversation, sender);
+        groupCards.ensureCanSend(conversation, sender);
         if (anonymous && !conversation.isGroup()) {
             throw new IllegalArgumentException("Anonimowe wiadomości są dostępne tylko w grupie");
         }
@@ -213,6 +217,7 @@ public class ChatService {
             throws IOException {
         var conversation = requireConversation(conversationId, sender);
         ensureConversationFriends(conversation, sender);
+        groupCards.ensureCanSend(conversation, sender);
         var audioPath = audio.store(audioFile);
         var message = messages.save(new ChatMessage(conversation, sender, "", null, audioPath));
         notifyParticipants(conversation, sender, message.getId(), "🎤 Głosówka");

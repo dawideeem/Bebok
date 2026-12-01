@@ -7,6 +7,8 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.security.core.Authentication;
 
 import java.util.List;
+import java.util.Map;
+import java.time.Instant;
 
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -20,6 +22,23 @@ class ChatWebSocketControllerTest {
     private final UserService users = mock(UserService.class);
     private final SimpMessagingTemplate messaging = mock(SimpMessagingTemplate.class);
     private final ChatWebSocketController controller = new ChatWebSocketController(chats, users, messaging);
+
+    @Test
+    void returnsBlockedMessageContentToItsSender() {
+        var sender = mock(UserAccount.class);
+        var authentication = mock(Authentication.class);
+        var request = new SendMessageRequest(9L, "Niewysłana wiadomość");
+        when(authentication.getName()).thenReturn("ada");
+        when(sender.getUsername()).thenReturn("ada");
+        when(users.requireByUsername("ada")).thenReturn(sender);
+        when(chats.send(request, sender)).thenThrow(new GroupChatBlockedException(Instant.now()));
+        controller.send(request, authentication);
+        verify(messaging).convertAndSendToUser(eq("ada"), eq("/queue/errors"),
+                argThat(payload -> payload instanceof Map<?, ?> data
+                        && data.get("conversationId").equals(9L)
+                        && data.get("unsentContent").equals("Niewysłana wiadomość")));
+        verifyNoMoreInteractions(messaging);
+    }
 
     @Test
     void sendsTypingStatusOnlyToTheOtherConversationParticipant() {

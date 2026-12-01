@@ -26,6 +26,9 @@ class WebSocketConfigTest {
         var allowed = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         allowed.setDestination("/user/queue/notification-removals");
         assertNotNull(interceptor.preSend(MessageBuilder.createMessage(new byte[0], allowed.getMessageHeaders()), null));
+        var cards = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
+        cards.setDestination("/user/queue/group-cards");
+        assertNotNull(interceptor.preSend(MessageBuilder.createMessage(new byte[0], cards.getMessageHeaders()), null));
 
         var forbidden = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         forbidden.setDestination("/queue/notification-removals");

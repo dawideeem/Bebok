@@ -39,6 +39,12 @@ class NotificationMigrationTest {
                 statement.execute("CREATE TABLE user_notifications (type VARCHAR(50) NOT NULL, "
                         + "CONSTRAINT user_notifications_type_check CHECK (type IN ('NEW_MESSAGE', 'NEW_POST')))");
                 statement.execute("INSERT INTO user_notifications (type) VALUES ('NEW_MESSAGE')");
+                statement.execute("CREATE TABLE group_change_proposals (type VARCHAR(20) NOT NULL, "
+                        + "CONSTRAINT group_change_proposals_type_check "
+                        + "CHECK (type IN ('NICKNAME', 'GROUP_NAME', 'GROUP_PHOTO', 'CROWN_TITLE')))");
+                statement.execute("INSERT INTO group_change_proposals (type) VALUES ('NICKNAME')");
+                assertThrows(SQLException.class,
+                        () -> statement.execute("INSERT INTO group_change_proposals (type) VALUES ('YELLOW_CARD')"));
                 assertThrows(SQLException.class,
                         () -> statement.execute("INSERT INTO user_notifications (type) VALUES ('CROWN_TRANSFERRED')"));
 
@@ -57,6 +63,13 @@ class NotificationMigrationTest {
                 statement.execute("INSERT INTO user_notifications (type, post_id) VALUES ('COMMENT_LIKED', 42)");
                 assertThrows(SQLException.class,
                         () -> statement.execute("INSERT INTO user_notifications (type) VALUES ('INVALID')"));
+                statement.execute("INSERT INTO group_change_proposals (type) VALUES ('YELLOW_CARD')");
+                assertThrows(SQLException.class,
+                        () -> statement.execute("INSERT INTO group_change_proposals (type) VALUES ('INVALID')"));
+                try (var result = statement.executeQuery("SELECT COUNT(*) FROM group_change_proposals")) {
+                    result.next();
+                    assertEquals(2, result.getInt(1));
+                }
                 try (var result = statement.executeQuery("SELECT COUNT(*) FROM user_notifications")) {
                     result.next();
                     assertEquals(4, result.getInt(1));

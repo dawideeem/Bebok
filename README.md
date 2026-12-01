@@ -20,8 +20,13 @@ Bebook is an early social app MVP built with Angular 22, Angular Material, Java 
   The author of the message with the most distinct peer reactions holds the crown, with newer
   messages winning ties.
 - Group settings approvals: nicknames, group name, group photo and crown title are proposed inside
-  the open conversation. The author cannot approve their own proposal; the first approval from
-  another member applies the change and updates everyone live.
+  the open conversation. The author cannot vote; approval requires at least half of the other
+  participants (rounded up), and updates everyone live.
+- Group cards: a participant can propose one yellow card for another member per 24 hours after
+  their previous approved card. The same group approval rules apply, and a card takes effect only
+  after approval. A yellow card
+  blocks messages in that group for five minutes; three yellows become a red and block for one
+  hour, while every second red blocks for one day. Cards expire individually after 30 days.
 - Optional, browser-generated notification sounds (off by default); notification chimes need no separate sound files or system notification permission.
 - Role-protected administrator panel for browsing users and posts, removing accounts, and moderating posts.
 - Manually selected availability (available, AFK, busy, invisible) and a 30-character status message.

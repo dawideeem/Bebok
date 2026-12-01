@@ -96,6 +96,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                             && !"/user/queue/notification-removals".equals(destination)
                             && !"/user/queue/typing".equals(destination)
                             && !"/user/queue/presence".equals(destination)
+                            && !"/user/queue/group-cards".equals(destination)
                             && !"/user/queue/group-settings".equals(destination)) {
                         throw new IllegalArgumentException("Niedozwolony kanał czatu");
                     }

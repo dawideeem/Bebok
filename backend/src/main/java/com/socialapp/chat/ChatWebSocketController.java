@@ -30,7 +30,15 @@ public class ChatWebSocketController {
     @MessageMapping("/chat.send")
     public void send(@Valid SendMessageRequest request, Authentication authentication) {
         UserAccount sender = users.requireByUsername(authentication.getName());
-        var message = chats.send(request, sender);
+        MessageView message;
+        try {
+            message = chats.send(request, sender);
+        } catch (GroupChatBlockedException exception) {
+            messaging.convertAndSendToUser(sender.getUsername(), "/queue/errors",
+                    Map.of("message", exception.getMessage(), "conversationId", request.conversationId(),
+                            "unsentContent", request.content()));
+            return;
+        }
         for (var username : chats.participantUsernames(request.conversationId(), sender)) {
             messaging.convertAndSendToUser(username, "/queue/messages", message);
         }

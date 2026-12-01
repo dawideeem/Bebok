@@ -213,6 +213,73 @@ class SocialAppIntegrationTest {
     }
 
     @Test
+    void groupCardsBlockAllMessageTypesAndRejectOutsiders() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceName = "cards_a_" + suffix;
+        var bobName = "cards_b_" + suffix;
+        var carolName = "cards_c_" + suffix;
+        var daveName = "cards_d_" + suffix;
+        var outsiderName = "cards_o_" + suffix;
+        var alice = register(aliceName);
+        var bob = register(bobName);
+        var carol = register(carolName);
+        var dave = register(daveName);
+        var outsider = register(outsiderName);
+        var aliceUser = users.findByUsernameIgnoreCase(aliceName).orElseThrow();
+        var bobUser = users.findByUsernameIgnoreCase(bobName).orElseThrow();
+        var carolUser = users.findByUsernameIgnoreCase(carolName).orElseThrow();
+        var daveUser = users.findByUsernameIgnoreCase(daveName).orElseThrow();
+        var group = conversations.save(new Conversation(
+                aliceUser, Set.of(aliceUser, bobUser, carolUser, daveUser), "Kartki"));
+        var cardsPath = "/api/chats/" + group.getId() + "/cards";
+        var proposalsPath = "/api/chats/" + group.getId() + "/settings/proposals";
+        var body = objectMapper.createObjectNode().put("type", "YELLOW_CARD")
+                .put("targetUserId", bobUser.getId()).put("value", "Żółta kartka").toString();
+        mockMutation(HttpMethod.POST, proposalsPath, outsider, body)
+                .andExpect(status().isBadRequest());
+        var selfBody = objectMapper.createObjectNode().put("type", "YELLOW_CARD")
+                .put("targetUserId", aliceUser.getId()).toString();
+        mockMutation(HttpMethod.POST, proposalsPath, alice, selfBody)
+                .andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.POST, cardsPath + "/" + bobUser.getId(), alice, "{}")
+                .andExpect(status().is4xxClientError());
+        var proposal = mockMutation(HttpMethod.POST, proposalsPath, alice, body)
+                .andExpect(status().isOk()).andReturn();
+        var votePath = proposalsPath + "/" + read(proposal).get("id").asLong() + "/vote";
+        mockMutation(HttpMethod.POST, proposalsPath, alice, body).andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.POST, votePath, alice, "{\"approved\":true}")
+                .andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.POST, votePath, bob, "{\"approved\":false}")
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.POST, votePath, bob, "{\"approved\":true}")
+                .andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.POST, votePath, carol, "{\"approved\":true}")
+                .andExpect(status().isOk());
+        var before = mockMvc.perform(get(cardsPath).cookie(sessionCookie(alice)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(0, StreamSupport.stream(read(before).spliterator(), false)
+                .filter(card -> card.get("userId").asLong() == bobUser.getId())
+                .findFirst().orElseThrow().get("yellowCards").asInt());
+        mockMutation(HttpMethod.POST, votePath, dave, "{\"approved\":true}")
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.POST, votePath, dave, "{\"approved\":true}")
+                .andExpect(status().isBadRequest());
+        var after = mockMvc.perform(get(cardsPath).cookie(sessionCookie(alice)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(1, StreamSupport.stream(read(after).spliterator(), false)
+                .filter(card -> card.get("userId").asLong() == bobUser.getId())
+                .findFirst().orElseThrow().get("yellowCards").asInt());
+        mockMutation(HttpMethod.POST, proposalsPath, alice, body).andExpect(status().isBadRequest());
+        assertThrows(IllegalArgumentException.class,
+                () -> chats.send(new SendMessageRequest(group.getId(), "Tekst"), bobUser));
+        var image = new MockMultipartFile("image", "test.png", "image/png", new byte[] {1});
+        assertThrows(IllegalArgumentException.class, () -> chats.sendImage(group.getId(), "", image, bobUser));
+        var audio = new MockMultipartFile("audio", "test.webm", "audio/webm", new byte[] {1});
+        assertThrows(IllegalArgumentException.class, () -> chats.sendAudio(group.getId(), audio, bobUser));
+        assertTrue(chatMessages.findByConversation(group).isEmpty());
+    }
+
+    @Test
     void createsGroupChatsSendsMessagesAndRestrictsAccessToParticipants() throws Exception {
         var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         var aliceUsername = "group_alice_" + suffix;

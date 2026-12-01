@@ -8,7 +8,7 @@ import java.time.Instant;
 @Entity
 @Table(name = "group_change_proposals")
 public class GroupChangeProposal {
-    public enum Type { NICKNAME, GROUP_NAME, GROUP_PHOTO, CROWN_TITLE }
+    public enum Type { NICKNAME, GROUP_NAME, GROUP_PHOTO, CROWN_TITLE, YELLOW_CARD }
     public enum Status { PENDING, APPROVED }
 
     @Id

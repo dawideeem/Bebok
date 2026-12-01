@@ -192,6 +192,21 @@
           {{ app().typingParticipantsLabel() }}
         </div>
       }
+      @if (app().chatBlocked()) {
+        <p role="status">
+          @if (app().ownCardStatus()?.blockedUntil; as blockedUntil) {
+            Blokada wysyłania wiadomości do {{ blockedUntil | date: 'short' }}.
+            <span aria-live="off">Pozostało: {{ app().cardCountdown() }}</span>
+          } @else {
+            @if (app().groupCardsError()) {
+              Nie udało się sprawdzić kartek.
+              <button type="button" (click)="app().loadGroupCards(conversation.id)">Spróbuj ponownie</button>
+            } @else {
+              Sprawdzanie kartek…
+            }
+          }
+        </p>
+      } @else {
       <app-chat-composer
         [form]="app().messageForm"
         [conversationId]="conversation.id"
@@ -212,6 +227,7 @@
         (emojiPickerOpened)="app().reactionPickerMessageId.set(null)"
         (modeToggled)="app().toggleMessageMode($event)"
       />
+      }
       }
     } @else {
       <div class="empty-state chat-welcome">

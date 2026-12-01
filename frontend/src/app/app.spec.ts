@@ -64,6 +64,7 @@ describe('App', () => {
       sendChatImage: () => of({}),
       sendChatAudio: () => of({}),
       getGroupChangeProposals: () => of([]),
+      getGroupCards: () => of([]),
       proposeGroupChange: () => of({}),
       proposeGroupPhoto: () => of({}),
       voteGroupChange: () => of({}),
@@ -78,6 +79,8 @@ describe('App', () => {
       messages: signal([]),
       typingStatuses: signal([]),
       groupSettingsEvent: signal(null),
+      groupCardEvents: signal([]),
+      blockedMessages: signal([]),
       connectionState: signal('disconnected'),
       connect: () => undefined,
       disconnect: async () => undefined,
@@ -121,6 +124,154 @@ describe('App', () => {
     fixture.detectChanges();
     const link = fixture.nativeElement.querySelector('.install-guide-link') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/instrukcja.html');
+  });
+
+  it('updates the group message block when a card arrives in real time', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const app = fixture.componentInstance;
+    app.setActivePanel('chat');
+    app.selectedConversation.set({
+      id: 20, group: true, friend: null, participants: [user], lastMessage: '',
+      updatedAt: user.createdAt,
+    });
+    app.groupCardsLoaded.set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.composer')).toBeTruthy();
+
+    TestBed.inject(ChatRealtimeService).groupCardEvents.set([
+      {
+        conversationId: 20,
+        status: { userId: 1, yellowCards: 1, redCards: 0,
+          blockedUntil: new Date(Date.now() + 300_000).toISOString() },
+      },
+      {
+        conversationId: 20,
+        status: { userId: 2, yellowCards: 1, redCards: 0, blockedUntil: null },
+      },
+    ]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.composer')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('Blokada wysyłania wiadomości do');
+    expect(app.groupCards().map((card) => card.userId)).toEqual([1, 2]);
+
+    app.messageForm.controls.content.setValue('Następna wiadomość');
+    TestBed.inject(ChatRealtimeService).blockedMessages.set([
+      { conversationId: 20, content: 'Pierwsza wiadomość' },
+      { conversationId: 20, content: 'Druga wiadomość' },
+    ]);
+    fixture.detectChanges();
+    expect(app.messageForm.controls.content.value).toBe(
+      'Pierwsza wiadomość\nDruga wiadomość\nNastępna wiadomość',
+    );
+
+    TestBed.inject(ChatRealtimeService).groupCardEvents.set([{
+      conversationId: 20,
+      status: { userId: 1, yellowCards: 1, redCards: 0, blockedUntil: null },
+    }]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.composer')).toBeTruthy();
+  });
+
+  it('proposes a yellow card for a group vote without blocking immediately', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const target: Profile = { ...user, id: 2, username: 'ola', displayName: 'Ola' };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const propose = vi.spyOn(TestBed.inject(SocialApiService), 'proposeGroupChange').mockReturnValue(of({
+      id: 5, type: 'YELLOW_CARD', status: 'PENDING', proposedValue: 'Żółta kartka',
+      photoUrl: null, proposer: user, targetUser: target, createdAt: user.createdAt,
+      approvals: 0, rejections: 0, ownVote: null,
+    }));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const app = fixture.componentInstance;
+    app.setActivePanel('chat');
+    app.selectedConversation.set({
+      id: 20, group: true, friend: null, participants: [user, target], lastMessage: '',
+      updatedAt: user.createdAt,
+    });
+
+    app.groupCardsLoaded.set(true);
+    app.groupSettingsOpen.set(true);
+    fixture.detectChanges();
+
+    const button = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
+      .find((item) => item.textContent?.includes('Zaproponuj żółtą kartkę'));
+    expect(button).toBeTruthy();
+    button!.click();
+    fixture.detectChanges();
+
+    expect(propose).toHaveBeenCalledWith(20, 'YELLOW_CARD', 'Żółta kartka', 2);
+    expect(fixture.nativeElement.querySelector('.group-change-card')?.textContent).toContain('Ola');
+    expect(fixture.nativeElement.querySelector('.composer')).toBeTruthy();
+    confirm.mockRestore();
+  });
+
+  it('counts down the remaining block time and restores the composer when it expires', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const app = fixture.componentInstance;
+    app.setActivePanel('chat');
+    app.selectedConversation.set({
+      id: 20, group: true, friend: null, participants: [user], lastMessage: '',
+      updatedAt: user.createdAt,
+    });
+    app.groupCardsLoaded.set(true);
+    vi.useFakeTimers();
+    try {
+      const now = Date.now();
+      app.cardClock.set(now);
+      app.groupCards.set([{
+        userId: 1, yellowCards: 1, redCards: 0,
+        blockedUntil: new Date(now + 300_000).toISOString(),
+      }]);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Pozostało: 05:00');
+      vi.advanceTimersByTime(65_000);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Pozostało: 03:55');
+      vi.advanceTimersByTime(234_000);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Pozostało: 00:01');
+      vi.advanceTimersByTime(1_000);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.composer')).toBeTruthy();
+
+      const later = Date.now();
+      app.cardClock.set(later);
+      app.groupCards.set([{
+        userId: 1, yellowCards: 0, redCards: 2,
+        blockedUntil: new Date(later + 86_400_000).toISOString(),
+      }]);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Pozostało: 1440:00');
+    } finally {
+      fixture.destroy();
+      vi.useRealTimers();
+    }
   });
 
   it('links to installation instructions from navigation and notifications', async () => {
@@ -1556,6 +1707,7 @@ describe('App', () => {
     };
     component.setActivePanel('chat');
     component.selectedConversation.set(group);
+    component.groupCardsLoaded.set(true);
     TestBed.inject(ChatRealtimeService).messages.set([
       {
         id: 1,
@@ -1797,6 +1949,7 @@ describe('App', () => {
     const component = fixture.componentInstance;
     component.setActivePanel('chat');
     component.selectedConversation.set(conversation);
+    component.groupCardsLoaded.set(true);
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('.group-crown')?.textContent).toMatch(

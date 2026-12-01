@@ -14,6 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/chats/{conversationId}/settings")
@@ -21,12 +22,15 @@ public class GroupSettingsController {
     private final GroupSettingsService settings;
     private final ChatService chats;
     private final SimpMessagingTemplate messaging;
+    private final GroupCardService cards;
 
     public GroupSettingsController(
-            GroupSettingsService settings, ChatService chats, SimpMessagingTemplate messaging) {
+            GroupSettingsService settings, ChatService chats, SimpMessagingTemplate messaging,
+            GroupCardService cards) {
         this.settings = settings;
         this.chats = chats;
         this.messaging = messaging;
+        this.cards = cards;
     }
 
     @GetMapping("/proposals")
@@ -66,6 +70,15 @@ public class GroupSettingsController {
             @AuthenticationPrincipal UserAccount user) throws IOException {
         var proposal = settings.vote(conversationId, proposalId, request.approved(), user);
         var view = settings.view(proposal.getId(), user);
+        if (proposal.getStatus() == GroupChangeProposal.Status.APPROVED
+                && proposal.getType() == GroupChangeProposal.Type.YELLOW_CARD) {
+            var status = cards.statuses(conversationId, user).stream()
+                    .filter(card -> card.userId().equals(proposal.getTargetUser().getId()))
+                    .findFirst().orElseThrow(() -> new IllegalStateException("Nie znaleziono stanu kartki"));
+            var event = Map.of("conversationId", conversationId, "status", status);
+            chats.participantUsernames(conversationId, user).forEach(
+                    username -> messaging.convertAndSendToUser(username, "/queue/group-cards", event));
+        }
         publish(conversationId, user, view);
         return view;
     }
@@ -98,7 +111,7 @@ public class GroupSettingsController {
     }
 
     private void publish(Long conversationId, UserAccount user, GroupChangeProposalView proposal) {
-        var event = new GroupChangeEvent(proposal, conversationId);
+        var event = new GroupChangeEvent(proposal.withoutOwnVote(), conversationId);
         chats.participantUsernames(conversationId, user).forEach(
                 username -> messaging.convertAndSendToUser(username, "/queue/group-settings", event));
     }

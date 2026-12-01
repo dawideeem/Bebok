@@ -155,7 +155,7 @@ export interface ChatTypingStatus {
 
 export interface GroupChangeProposal {
   id: number;
-  type: 'NICKNAME' | 'GROUP_NAME' | 'GROUP_PHOTO' | 'CROWN_TITLE';
+  type: 'NICKNAME' | 'GROUP_NAME' | 'GROUP_PHOTO' | 'CROWN_TITLE' | 'YELLOW_CARD';
   status: 'PENDING' | 'APPROVED';
   proposedValue: string;
   photoUrl: string | null;
@@ -170,4 +170,16 @@ export interface GroupChangeProposal {
 export interface GroupChangeEvent {
   proposal: GroupChangeProposal;
   conversationId: number;
+}
+
+export interface GroupCardStatus {
+  userId: number;
+  yellowCards: number;
+  redCards: number;
+  blockedUntil: string | null;
+}
+
+export interface GroupCardEvent {
+  conversationId: number;
+  status: GroupCardStatus;
 }

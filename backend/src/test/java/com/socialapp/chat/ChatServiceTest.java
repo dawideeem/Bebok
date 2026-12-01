@@ -39,9 +39,10 @@ class ChatServiceTest {
     private final ChatAudioStorageService audio = mock(ChatAudioStorageService.class);
     private final UserPresenceService presence = mock(UserPresenceService.class);
     private final GroupNicknameRepository groupNicknames = mock(GroupNicknameRepository.class);
+    private final GroupCardService groupCards = mock(GroupCardService.class);
     private final ChatService service = new ChatService(
             conversations, messages, messageReactions, readReceipts,
-            friendships, users, notifications, images, audio, presence, groupNicknames);
+            friendships, users, notifications, images, audio, presence, groupNicknames, groupCards);
 
     @Test
     void doesNotOpenConversationWithNonFriend() {
