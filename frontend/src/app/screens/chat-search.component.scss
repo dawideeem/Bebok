@@ -1,0 +1,174 @@
+:host {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+
+.search-panel {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 1rem;
+}
+
+.search-heading,
+.search-controls,
+.result-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.search-heading h3 {
+  flex: 1;
+  margin: 0;
+}
+
+button {
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.7rem;
+  background: var(--bebok-surface-soft);
+  color: var(--bebok-ink);
+  cursor: pointer;
+  font: inherit;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.close {
+  padding: 0.15rem 0.55rem;
+  font-size: 1.25rem;
+}
+
+.search-form {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.8rem;
+}
+
+.search-controls input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.7rem;
+  background: var(--bebok-surface);
+  color: var(--bebok-ink);
+  font: inherit;
+}
+
+.photo-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.album-shortcut,
+.retry {
+  align-self: flex-start;
+  margin-top: 0.6rem;
+}
+
+.album-hint {
+  margin-top: 0.6rem;
+}
+
+.hint,
+.feedback,
+.result-meta time {
+  margin: 0;
+  color: var(--bebok-muted);
+  font-size: 0.8rem;
+}
+
+.search-results {
+  min-height: 0;
+  flex: 1;
+  margin-top: 0.8rem;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.result {
+  margin-bottom: 0.6rem;
+  padding: 0.7rem;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.8rem;
+}
+
+.result-meta {
+  justify-content: space-between;
+}
+
+.result p {
+  margin: 0.45rem 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.result img {
+  display: block;
+  max-width: min(100%, 16rem);
+  max-height: 12rem;
+  margin-top: 0.5rem;
+  border-radius: 0.5rem;
+  object-fit: contain;
+}
+
+.more {
+  margin: 0.3rem 0;
+}
+
+.album-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.7rem;
+}
+
+.album-item {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--bebok-border);
+  border-radius: 0.7rem;
+}
+
+.album-item a {
+  display: block;
+  aspect-ratio: 1;
+  background: var(--bebok-surface-soft);
+}
+
+.album-item img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.album-meta {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.album-meta strong,
+.album-meta p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.album-meta time {
+  color: var(--bebok-muted);
+  font-size: 0.72rem;
+}
+
+.album-meta p {
+  margin: 0;
+}

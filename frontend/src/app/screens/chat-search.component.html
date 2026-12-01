@@ -1,0 +1,90 @@
+<section class="search-panel" [attr.aria-label]="album() ? 'Album grupowy' : 'Wyszukiwanie w rozmowie'">
+  <div class="search-heading">
+    <h3>{{ album() ? 'Album grupowy' : 'Szukaj w rozmowie' }}</h3>
+    @if (album()) {
+      <button type="button" class="refresh" [disabled]="loading()" (click)="refreshAlbum()">Odśwież</button>
+    }
+    <button type="button" class="close"
+            [attr.aria-label]="album() ? 'Zamknij album' : 'Zamknij wyszukiwarkę'"
+            (click)="closed.emit()">×</button>
+  </div>
+  @if (album()) {
+    <p class="hint album-hint">Zdrapki nie pojawiają się w albumie.</p>
+  } @else {
+  <form class="search-form" (submit)="submit(); $event.preventDefault()">
+    <label for="chat-search">Treść wiadomości</label>
+    <div class="search-controls">
+      <input id="chat-search" type="search" maxlength="2000" placeholder="Wpisz szukany tekst" [formControl]="search" />
+      <button type="submit" [disabled]="loading()">Szukaj</button>
+    </div>
+    <label class="photo-filter">
+      <input type="checkbox" [formControl]="photosOnly" />
+      Tylko zdjęcia
+    </label>
+    <p class="hint">Zdrapki nie pojawiają się w wynikach wyszukiwania.</p>
+  </form>
+  @if (app().selectedConversation()?.group) {
+    <button type="button" class="album-shortcut" (click)="albumRequested.emit()">Otwórz album grupowy</button>
+  }
+  }
+  @if (error()) {
+    <p class="feedback" role="alert">{{ error() }}</p>
+    @if (submitted()) {
+      <button type="button" class="retry" (click)="retry()">Spróbuj ponownie</button>
+    }
+  }
+  <div class="search-results" aria-live="polite">
+    @if (album()) {
+      <div class="album-grid">
+        @for (message of results(); track message.id) {
+          @if (message.imageUrl; as imageUrl) {
+            <article class="album-item">
+              <a [href]="imageUrl" target="_blank" rel="noopener noreferrer"
+                 [attr.aria-label]="'Otwórz zdjęcie w nowej karcie: ' + app().replyAuthor(message) +
+                   (message.content ? ', ' + message.content : '') + ', ' + (message.sentAt | date: 'short')">
+                <img [src]="imageUrl" alt="" loading="lazy" />
+              </a>
+              <div class="album-meta">
+                <strong>{{ app().replyAuthor(message) }}</strong>
+                <time [attr.datetime]="message.sentAt">{{ message.sentAt | date: 'short' }}</time>
+                @if (message.content) {
+                  <p>{{ message.content }}</p>
+                }
+              </div>
+            </article>
+          }
+        }
+      </div>
+      @if (submitted() && !loading() && !error() && !results().length) {
+        <p class="feedback">W albumie nie ma jeszcze zdjęć.</p>
+      }
+    } @else {
+    @for (message of results(); track message.id) {
+      <article class="result">
+        <div class="result-meta">
+          <strong>{{ app().replyAuthor(message) }}</strong>
+          <time [attr.datetime]="message.sentAt">{{ message.sentAt | date: 'short' }}</time>
+        </div>
+        @if (message.content) {
+          <p>{{ message.content }}</p>
+        }
+        @if (message.imageUrl; as imageUrl) {
+          <a [href]="imageUrl" target="_blank" rel="noopener noreferrer" aria-label="Otwórz zdjęcie">
+            <img [src]="imageUrl" alt="Zdjęcie z rozmowy" loading="lazy" />
+          </a>
+        }
+      </article>
+    } @empty {
+      @if (submitted() && !loading() && !error()) {
+        <p class="feedback">Nie znaleziono wiadomości.</p>
+      }
+    }
+    }
+    @if (loading()) {
+      <p class="feedback" role="status">Wyszukiwanie…</p>
+    }
+    @if (hasMore() && !loading()) {
+      <button type="button" class="more" (click)="loadMore()">Pokaż więcej</button>
+    }
+  </div>
+</section>

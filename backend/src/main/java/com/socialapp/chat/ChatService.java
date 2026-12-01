@@ -160,6 +160,27 @@ public class ChatService {
         return new MessageHistoryPage(views, hasMore);
     }
 
+    @Transactional(readOnly = true)
+    public MessageSearchPage search(Long conversationId, String search, boolean photosOnly,
+                                    Long beforeMessageId, UserAccount currentUser) {
+        var conversation = requireConversation(conversationId, currentUser);
+        var term = search == null ? "" : search.trim();
+        if (term.length() > 2000 || (term.isEmpty() && !photosOnly)) {
+            throw new IllegalArgumentException("Wpisz szukaną treść lub wybierz zdjęcia");
+        }
+        if (beforeMessageId != null && beforeMessageId <= 0) {
+            throw new IllegalArgumentException("Nieprawidłowy identyfikator wiadomości");
+        }
+        var page = messages.searchConversation(conversation, term, photosOnly,
+                beforeMessageId == null ? Long.MAX_VALUE : beforeMessageId,
+                PageRequest.of(0, HISTORY_PAGE_SIZE + 1));
+        var hasMore = page.size() > HISTORY_PAGE_SIZE;
+        var results = (hasMore ? page.subList(0, HISTORY_PAGE_SIZE) : page).stream()
+                .map(MessageSearchPage.Result::from)
+                .toList();
+        return new MessageSearchPage(results, hasMore);
+    }
+
     @Transactional
     public MessageView send(SendMessageRequest request, UserAccount sender) {
         var conversation = requireConversation(request.conversationId(), sender);
@@ -174,8 +195,9 @@ public class ChatService {
         if (anonymous && !conversation.isGroup()) {
             throw new IllegalArgumentException("Anonimowe wiadomości są dostępne tylko w grupie");
         }
-        var message = messages.save(new ChatMessage(
-                conversation, sender, content, null, null, anonymous, scratchCovered));
+        var message = new ChatMessage(conversation, sender, content, null, null, anonymous, scratchCovered);
+        message.setReplyTo(requireReply(conversation, request.replyToId()));
+        message = messages.save(message);
         if (!anonymous) {
             notifyParticipants(conversation, sender, message.getId(), content);
         }
@@ -185,12 +207,19 @@ public class ChatService {
     @Transactional
     public MessageView sendImage(Long conversationId, String content, MultipartFile image, UserAccount sender)
             throws IOException {
-        return sendImage(conversationId, content, image, sender, false, false);
+        return sendImage(conversationId, content, image, sender, false, false, null);
     }
 
     @Transactional
     public MessageView sendImage(Long conversationId, String content, MultipartFile image,
                                  UserAccount sender, boolean scratchCovered, boolean anonymous)
+            throws IOException {
+        return sendImage(conversationId, content, image, sender, scratchCovered, anonymous, null);
+    }
+
+    @Transactional
+    public MessageView sendImage(Long conversationId, String content, MultipartFile image,
+                                 UserAccount sender, boolean scratchCovered, boolean anonymous, Long replyToId)
             throws IOException {
         var conversation = requireConversation(conversationId, sender);
         ensureConversationFriends(conversation, sender);
@@ -202,9 +231,11 @@ public class ChatService {
         if (messageContent.length() > 2000) {
             throw new IllegalArgumentException("Wiadomość może mieć maksymalnie 2000 znaków");
         }
+        var replyTo = requireReply(conversation, replyToId);
         var imagePath = images.store(image);
-        var message = messages.save(new ChatMessage(
-                conversation, sender, messageContent, imagePath, null, anonymous, scratchCovered));
+        var message = new ChatMessage(conversation, sender, messageContent, imagePath, null, anonymous, scratchCovered);
+        message.setReplyTo(replyTo);
+        message = messages.save(message);
         if (!anonymous) {
             notifyParticipants(
                     conversation, sender, message.getId(), messageContent.isEmpty() ? "📷 Zdjęcie" : messageContent);
@@ -215,13 +246,28 @@ public class ChatService {
     @Transactional
     public MessageView sendAudio(Long conversationId, MultipartFile audioFile, UserAccount sender)
             throws IOException {
+        return sendAudio(conversationId, audioFile, sender, null);
+    }
+
+    @Transactional
+    public MessageView sendAudio(Long conversationId, MultipartFile audioFile, UserAccount sender, Long replyToId)
+            throws IOException {
         var conversation = requireConversation(conversationId, sender);
         ensureConversationFriends(conversation, sender);
         groupCards.ensureCanSend(conversation, sender);
+        var replyTo = requireReply(conversation, replyToId);
         var audioPath = audio.store(audioFile);
-        var message = messages.save(new ChatMessage(conversation, sender, "", null, audioPath));
+        var message = new ChatMessage(conversation, sender, "", null, audioPath);
+        message.setReplyTo(replyTo);
+        message = messages.save(message);
         notifyParticipants(conversation, sender, message.getId(), "🎤 Głosówka");
         return MessageView.from(message, List.of());
+    }
+
+    private ChatMessage requireReply(Conversation conversation, Long replyToId) {
+        if (replyToId == null) return null;
+        return messages.findByIdAndConversation(replyToId, conversation)
+                .orElseThrow(() -> new IllegalArgumentException("Nie znaleziono wiadomości w tej rozmowie"));
     }
 
     @Transactional(readOnly = true)

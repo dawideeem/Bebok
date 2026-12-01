@@ -35,6 +35,12 @@
     (keydown.enter)="metaToggled.emit($event)"
     (keydown.space)="metaToggled.emit($event)"
   >
+    @if (message().replyTo; as reply) {
+      <div class="message-quote">
+        <strong>{{ replyAuthor() }}</strong>
+        <span>{{ reply.preview }}</span>
+      </div>
+    }
     @if (message().imageUrl) {
       <img
         class="message-image"
@@ -100,6 +106,14 @@
   }
   @if (showActions()) {
     <div class="message-actions">
+      <button
+        class="message-reply-toggle"
+        type="button"
+        aria-label="Odpowiedz na wiadomość"
+        title="Odpowiedz"
+        [disabled]="replyDisabled()"
+        (click)="replyRequested.emit()"
+      >↩</button>
       @if (!currentUserReacted()) {
         <button
           class="message-reaction-toggle"

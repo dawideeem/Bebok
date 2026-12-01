@@ -935,6 +935,10 @@ button.message-sender-avatar {
     top: calc(0.75rem + env(safe-area-inset-top, 0px));
     right: 3.75rem;
   }
+  .group-settings-screen-header {
+    padding-top: calc(0.85rem + env(safe-area-inset-top, 0px));
+    padding-right: 3.75rem;
+  }
   .composer .mat-mdc-form-field-infix {
     min-height: 2.35rem;
     padding: 0.4rem 0;

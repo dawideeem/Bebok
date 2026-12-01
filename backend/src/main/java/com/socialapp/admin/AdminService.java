@@ -12,6 +12,7 @@ import com.socialapp.chat.Conversation;
 import com.socialapp.chat.ConversationRepository;
 import com.socialapp.chat.GroupCardRepository;
 import com.socialapp.friends.FriendshipRepository;
+import com.socialapp.events.EventService;
 import com.socialapp.follow.UserFollowRepository;
 import com.socialapp.notifications.PushSubscriptionRepository;
 import com.socialapp.notifications.UserNotificationRepository;
@@ -53,6 +54,7 @@ public class AdminService {
     private final PostCommentRepository postComments;
     private final PostCommentLikeRepository postCommentLikes;
     private final PostService postService;
+    private final EventService eventService;
     private final PostImageStorageService postImages;
     private final ChatImageStorageService chatImages;
     private final ChatAudioStorageService chatAudio;
@@ -74,6 +76,7 @@ public class AdminService {
             PostCommentRepository postComments,
             PostCommentLikeRepository postCommentLikes,
             PostService postService,
+            EventService eventService,
             PostImageStorageService postImages,
             ChatImageStorageService chatImages,
             ChatAudioStorageService chatAudio,
@@ -93,6 +96,7 @@ public class AdminService {
         this.postComments = postComments;
         this.postCommentLikes = postCommentLikes;
         this.postService = postService;
+        this.eventService = eventService;
         this.postImages = postImages;
         this.chatImages = chatImages;
         this.chatAudio = chatAudio;
@@ -122,7 +126,7 @@ public class AdminService {
         posts.delete(post);
     }
 
-    @Transactional
+    @Transactional(rollbackOn = IOException.class)
     public void deleteUser(Long userId, UserAccount administrator) throws IOException {
         if (userId.equals(administrator.getId())) {
             throw new IllegalArgumentException("Nie możesz usunąć własnego konta z panelu administratora");
@@ -134,6 +138,7 @@ public class AdminService {
             throw new IllegalArgumentException("Nie można usunąć konta administratora");
         }
 
+        eventService.deleteUserData(target);
         deletePosts(target);
         postLikes.deleteByUser(target);
         postCommentLikes.deleteByUser(target);
@@ -210,6 +215,8 @@ public class AdminService {
                 receipt -> receiptsToDelete.put(receipt.getId(), receipt));
         reactions.findByUser(target).forEach(reaction -> reactionsToDelete.put(reaction.getId(), reaction));
         if (!messagesToDelete.isEmpty()) {
+            messages.findByReplyTo_IdIn(messagesToDelete.keySet())
+                    .forEach(message -> message.setReplyTo(null));
             reactions.findByMessage_IdIn(messagesToDelete.keySet()).forEach(
                     reaction -> reactionsToDelete.put(reaction.getId(), reaction));
             readReceipts.findByMessage_IdInOrderByReadAtAsc(messagesToDelete.keySet()).forEach(

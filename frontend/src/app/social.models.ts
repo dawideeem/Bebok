@@ -85,7 +85,8 @@ export interface AppNotification {
     | 'NEW_COMMENT'
     | 'POST_LIKED'
     | 'COMMENT_LIKED'
-    | 'CROWN_TRANSFERRED';
+    | 'CROWN_TRANSFERRED'
+    | 'EVENT_INVITATION';
   user: Profile;
   createdAt: string;
   read: boolean;
@@ -94,6 +95,33 @@ export interface AppNotification {
   messagePreview: string | null;
   messageId?: number | null;
   postId?: number | null;
+  eventId?: number | null;
+}
+
+export type EventAttendance = 'PENDING' | 'ACCEPTED' | 'DECLINED';
+export interface CommunityEvent {
+  id: number;
+  title: string;
+  description: string;
+  location: string;
+  startsAt: string;
+  coverUrl: string | null;
+  organizer: Profile;
+  ownStatus: EventAttendance | 'ORGANIZER';
+  participants: { user: Profile; status: EventAttendance }[];
+}
+
+export interface EventPost {
+  id: number;
+  author: Profile;
+  content: string;
+  imageUrl: string | null;
+  createdAt: string;
+}
+
+export interface EventPostPage {
+  posts: EventPost[];
+  hasMore: boolean;
 }
 
 export interface FollowStatus {
@@ -129,6 +157,26 @@ export interface ChatMessage {
   scratchPath?: string | null;
   crownTitle?: string | null;
   crownHolderUsername?: string | null;
+  replyTo?: ChatReply | null;
+}
+
+export interface ChatReply {
+  id: number;
+  senderUsername: string | null;
+  preview: string;
+}
+
+export interface MessageSearchResult {
+  id: number;
+  senderUsername: string | null;
+  content: string;
+  sentAt: string;
+  imageUrl: string | null;
+}
+
+export interface MessageSearchPage {
+  messages: MessageSearchResult[];
+  hasMore: boolean;
 }
 
 export interface MessageReader {

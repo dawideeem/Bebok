@@ -1,6 +1,7 @@
 package com.socialapp.friends;
 
 import com.socialapp.user.UserAccount;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -17,6 +18,7 @@ public interface FriendshipRepository extends JpaRepository<Friendship, Long> {
             """)
     List<Friendship> findBetween(@Param("first") UserAccount first, @Param("second") UserAccount second);
 
+    @EntityGraph(attributePaths = {"requester", "recipient"})
     @Query("""
             select f from Friendship f
             where f.status = com.socialapp.friends.Friendship.Status.ACCEPTED

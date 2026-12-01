@@ -1,0 +1,24 @@
+.events-page { max-width: 760px; margin: 0 auto; padding: 1rem; }
+.heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.eyebrow { color: var(--bebok-muted); margin-bottom: 0; }
+.card { display: block; padding: 1.25rem; margin: 1rem 0; background: var(--bebok-surface); border: 1px solid var(--bebok-border); border-radius: 18px; }
+.stack { display: flex; flex-direction: column; gap: .75rem; align-items: stretch; }
+.stack button { align-self: flex-start; }
+.friend-picker { margin: .5rem 0 1rem; }
+.friend-picker mat-form-field { width: 100%; }
+.friend-picker-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; margin-top: .5rem; }
+.selected-friends { display: flex; flex-wrap: wrap; gap: .5rem; max-height: 9rem; overflow-y: auto; margin-top: .75rem; }
+.selected-friend { display: inline-flex; align-items: center; gap: .3rem; padding: .25rem .4rem .25rem .75rem; border-radius: 999px; background: var(--bebok-surface-soft); }
+.selected-friend button { border: 0; background: none; color: inherit; font-size: 1.2rem; cursor: pointer; }
+.file-label { display: flex; flex-direction: column; gap: .4rem; }
+.actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+.cover, .post-image { display: block; max-width: 100%; max-height: 480px; object-fit: contain; border-radius: 12px; }
+.cover { width: 100%; max-height: 300px; object-fit: cover; }
+.content { white-space: pre-wrap; overflow-wrap: anywhere; }
+.post time { display: block; color: var(--bebok-muted); font-size: .85rem; }
+.event-item { display: flex; align-items: center; gap: 1rem; width: 100%; margin: .75rem 0; padding: 1rem; text-align: left; color: var(--bebok-ink); background: var(--bebok-surface); border: 1px solid var(--bebok-border); border-radius: 14px; cursor: pointer; }
+.event-item img { width: 76px; height: 76px; object-fit: cover; border-radius: 10px; }
+.event-item span span { display: block; margin-top: .3rem; color: var(--bebok-muted); }
+.notice { padding: .8rem; border-radius: 10px; }
+.error { color: var(--bebok-danger); background: var(--bebok-danger-surface); }
+.success { color: var(--bebok-success); background: var(--bebok-success-surface); }

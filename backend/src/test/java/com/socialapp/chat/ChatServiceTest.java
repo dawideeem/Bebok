@@ -188,6 +188,35 @@ class ChatServiceTest {
     }
 
     @Test
+    void attachesRepliesToMediaAndValidatesBeforeStoringFiles() throws Exception {
+        var sender = mock(UserAccount.class);
+        var participant = mock(UserAccount.class);
+        var conversation = mock(Conversation.class);
+        var image = new MockMultipartFile("image", "photo.png", "image/png", new byte[] {1});
+        var voice = new MockMultipartFile("audio", "voice.webm", "audio/webm", new byte[] {1});
+        var original = new ChatMessage(conversation, sender, "Pierwsza");
+        ReflectionTestUtils.setField(original, "id", 42L);
+        when(conversations.findById(7L)).thenReturn(Optional.of(conversation));
+        when(conversation.includes(sender)).thenReturn(true);
+        when(conversation.isGroup()).thenReturn(true);
+        when(conversation.getId()).thenReturn(7L);
+        when(conversation.getParticipants()).thenReturn(List.of(sender, participant));
+        when(sender.getId()).thenReturn(1L);
+        when(participant.getId()).thenReturn(2L);
+        when(messages.findByIdAndConversation(42L, conversation)).thenReturn(Optional.of(original));
+        when(messages.save(any(ChatMessage.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(images.store(image)).thenReturn("image.png");
+        when(audio.store(voice)).thenReturn("voice.webm");
+
+        assertThrows(IllegalArgumentException.class, () -> service.sendImage(7L, "", image, sender, false, false, 99L));
+        assertThrows(IllegalArgumentException.class, () -> service.sendAudio(7L, voice, sender, 99L));
+        verify(images, never()).store(image);
+        verify(audio, never()).store(voice);
+        assertEquals(42L, service.sendImage(7L, "", image, sender, false, false, 42L).replyTo().id());
+        assertEquals(42L, service.sendAudio(7L, voice, sender, 42L).replyTo().id());
+    }
+
+    @Test
     void sendsGroupMessageAndNotifiesEveryOtherParticipant() {
         var sender = mock(UserAccount.class);
         var participant = mock(UserAccount.class);

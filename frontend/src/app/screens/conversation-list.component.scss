@@ -38,6 +38,7 @@
 
 .conversation-heading {
   display: flex;
+  flex: 0 0 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
@@ -52,7 +53,9 @@
 
 .group-creation-form {
   display: grid;
-  max-height: 15rem;
+  min-height: 0;
+  flex: 1;
+  align-content: start;
   gap: 0.65rem;
   overflow: auto;
   padding: 0 1rem 1rem;
@@ -90,6 +93,10 @@
   overflow-y: auto;
 }
 
+.conversation-panel.group-creation-active .conversation-list {
+  display: none;
+}
+
 .conversation-item {
   display: flex;
   width: 100%;
@@ -119,13 +126,6 @@
     border-right: 0;
     border-bottom: 0;
   }
-  .conversation-panel.group-creation-active {
-    max-height: none;
-    overflow-y: auto;
-  }
-  .conversation-panel.group-creation-active .conversation-list {
-    display: none;
-  }
   .conversation-heading {
     padding: 0.85rem 1rem 0.5rem;
   }
@@ -145,7 +145,7 @@
     padding: 0.35rem;
   }
   .group-creation-form {
-    max-height: min(42dvh, 22rem);
+    padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
   }
   .conversation-item {
     width: 100%;

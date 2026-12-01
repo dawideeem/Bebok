@@ -12,6 +12,8 @@ import com.socialapp.chat.ChatMessageReadReceiptRepository;
 import com.socialapp.chat.Conversation;
 import com.socialapp.chat.ConversationRepository;
 import com.socialapp.chat.SendMessageRequest;
+import com.socialapp.friends.Friendship;
+import com.socialapp.friends.FriendshipRepository;
 import com.socialapp.notifications.PushSubscriptionRepository;
 import com.socialapp.notifications.UserNotification;
 import com.socialapp.post.PostCommentLikeRepository;
@@ -19,6 +21,7 @@ import com.socialapp.post.PostCommentRepository;
 import com.socialapp.post.PostLikeRepository;
 import com.socialapp.user.UserRepository;
 import com.socialapp.user.UserRole;
+import com.socialapp.user.UserAccount;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.DispatcherType;
@@ -42,11 +45,14 @@ import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.util.UUID;
 import java.util.Map;
+import java.util.List;
 import java.util.Set;
+import java.util.ArrayList;
 import java.time.Instant;
 import java.util.stream.StreamSupport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -104,6 +110,9 @@ class SocialAppIntegrationTest {
 
     @Autowired
     private UserRepository users;
+
+    @Autowired
+    private FriendshipRepository friendships;
 
     @Autowired
     private EntityManager entityManager;
@@ -277,6 +286,94 @@ class SocialAppIntegrationTest {
         var audio = new MockMultipartFile("audio", "test.webm", "audio/webm", new byte[] {1});
         assertThrows(IllegalArgumentException.class, () -> chats.sendAudio(group.getId(), audio, bobUser));
         assertTrue(chatMessages.findByConversation(group).isEmpty());
+    }
+
+    @Test
+    void searchesMessageHistoryAndPhotosWithoutExposingScratchesOrOtherConversations() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceName = "search_a_" + suffix;
+        var bobName = "search_b_" + suffix;
+        var carolName = "search_c_" + suffix;
+        var outsiderName = "search_d_" + suffix;
+        register(aliceName);
+        var bobSession = register(bobName);
+        register(carolName);
+        var outsiderSession = register(outsiderName);
+        var alice = users.findByUsernameIgnoreCase(aliceName).orElseThrow();
+        var bob = users.findByUsernameIgnoreCase(bobName).orElseThrow();
+        var carol = users.findByUsernameIgnoreCase(carolName).orElseThrow();
+        var group = conversations.save(new Conversation(alice, Set.of(alice, bob, carol), "Search"));
+        var other = conversations.save(new Conversation(alice, Set.of(alice, bob, carol), "Other"));
+        for (int i = 0; i < 22; i++) {
+            chatMessages.save(new ChatMessage(group, alice, "Wakacje " + i));
+        }
+        var photo = chatMessages.save(new ChatMessage(group, alice, "WAKACJE 100%_test", "photo.png"));
+        chatMessages.save(new ChatMessage(group, alice, "Wakacje sekret", "secret.png", null, true, true));
+        chatMessages.save(new ChatMessage(other, alice, "Wakacje obca rozmowa"));
+        var anonymous = chatMessages.save(new ChatMessage(group, alice, "Wakacje anonim", null, null, true, false));
+        chatMessages.flush();
+
+        var first = chats.search(group.getId(), "wakacje", false, null, bob);
+        assertEquals(20, first.messages().size());
+        assertTrue(first.hasMore());
+        assertEquals(anonymous.getId(), first.messages().get(0).id());
+        assertEquals(null, first.messages().get(0).senderUsername());
+        var second = chats.search(group.getId(), "wakacje", false, first.messages().getLast().id(), bob);
+        assertEquals(4, second.messages().size());
+        assertFalse(second.hasMore());
+        var photos = chats.search(group.getId(), "", true, null, bob);
+        assertEquals(1, photos.messages().size());
+        assertEquals(photo.getId(), photos.messages().get(0).id());
+        assertEquals(photo.getId(), chats.search(group.getId(), "100%_", false, null, bob).messages().get(0).id());
+        assertTrue(chats.search(group.getId(), "sekret", false, null, bob).messages().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> chats.search(group.getId(), " ", false, null, bob));
+        var response = mockMvc.perform(get("/api/chats/" + group.getId() + "/messages/search")
+                        .param("search", "wakacje").cookie(sessionCookie(bobSession)))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(read(response).get("hasMore").asBoolean());
+        assertEquals(20, read(response).get("messages").size());
+        assertTrue(read(response).get("messages").get(0).get("senderUsername").isNull());
+        mockMvc.perform(get("/api/chats/" + group.getId() + "/messages/search")
+                        .param("photosOnly", "true").cookie(sessionCookie(outsiderSession)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void repliesPreservePrivacyAndRejectMessagesFromOtherConversations() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var aliceName = "reply_a_" + suffix;
+        var bobName = "reply_b_" + suffix;
+        var carolName = "reply_c_" + suffix;
+        register(aliceName);
+        register(bobName);
+        register(carolName);
+        var alice = users.findByUsernameIgnoreCase(aliceName).orElseThrow();
+        var bob = users.findByUsernameIgnoreCase(bobName).orElseThrow();
+        var carol = users.findByUsernameIgnoreCase(carolName).orElseThrow();
+        var group = conversations.save(new Conversation(alice, Set.of(alice, bob, carol), "Replies"));
+        var other = conversations.save(new Conversation(alice, Set.of(alice, bob, carol), "Other"));
+        var original = chatMessages.save(new ChatMessage(group, alice, "Oryginalna wiadomość"));
+        var foreign = chatMessages.save(new ChatMessage(other, alice, "Inna rozmowa"));
+        var secret = chatMessages.save(new ChatMessage(group, alice, "Ukryta treść",
+                null, null, true, true));
+
+        var reply = chats.send(new SendMessageRequest(group.getId(), "Odpowiedź", false, false, original.getId()), bob);
+        assertEquals(original.getId(), reply.replyTo().id());
+        assertEquals(aliceName, reply.replyTo().senderUsername());
+        assertEquals("Oryginalna wiadomość", reply.replyTo().preview());
+        var anonymousReply = chats.send(new SendMessageRequest(group.getId(), "Odpowiedź", false, false, secret.getId()), bob);
+        assertEquals(null, anonymousReply.replyTo().senderUsername());
+        assertEquals("Zdrapka", anonymousReply.replyTo().preview());
+        assertThrows(IllegalArgumentException.class,
+                () -> chats.send(new SendMessageRequest(group.getId(), "Nie", false, false, foreign.getId()), bob));
+        assertEquals(original.getId(), chats.history(group.getId(), null, bob).messages().stream()
+                .filter(message -> message.id().equals(reply.id())).findFirst().orElseThrow().replyTo().id());
+
+        chatMessages.findByReplyTo_IdIn(List.of(original.getId())).forEach(message -> message.setReplyTo(null));
+        chatMessages.delete(original);
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(null, chatMessages.findById(reply.id()).orElseThrow().getReplyTo());
     }
 
     @Test
@@ -1445,6 +1542,8 @@ class SocialAppIntegrationTest {
                 "Testowa grupa"));
         var targetMessage = chatMessages.save(new ChatMessage(groupConversation, targetUser, "Wpis usuniętego"));
         var remainingMessage = chatMessages.save(new ChatMessage(groupConversation, otherUser, "Wpis pozostałego"));
+        remainingMessage.setReplyTo(targetMessage);
+        chatMessages.save(remainingMessage);
         chatMessageReadReceipts.save(new ChatMessageReadReceipt(targetMessage, otherUser, Instant.now()));
         chatMessageReadReceipts.save(new ChatMessageReadReceipt(remainingMessage, targetUser, Instant.now()));
 
@@ -1453,6 +1552,9 @@ class SocialAppIntegrationTest {
         assertTrue(users.findById(targetUser.getId()).isEmpty());
         assertThrows(IllegalArgumentException.class, () -> chatAudioStorage.resolve(storedVoice));
         assertEquals(1, chatMessages.count());
+        entityManager.flush();
+        entityManager.clear();
+        assertEquals(null, chatMessages.findById(remainingMessage.getId()).orElseThrow().getReplyTo());
         assertEquals(0, chatMessageReadReceipts.count());
         assertEquals(0, postLikes.count());
         assertEquals(1, postComments.count());
@@ -1505,6 +1607,172 @@ class SocialAppIntegrationTest {
                 .findFirst().orElseThrow();
 
         assertTrue(cookieHeader.contains("Max-Age=0"));
+    }
+
+    @Test
+    void eventsProtectInvitationsPhotosAndPostsAndAllowChangingAttendance() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var owner = register("event_owner_" + suffix);
+        var friendName = "event_friend_" + suffix;
+        var friend = register(friendName);
+        var outsiderName = "event_other_" + suffix;
+        var outsider = register(outsiderName);
+        var friendId = users.findByUsernameIgnoreCase(friendName).orElseThrow().getId();
+        var outsiderId = users.findByUsernameIgnoreCase(outsiderName).orElseThrow().getId();
+        var invite = mockMutation(HttpMethod.POST, "/api/friend-requests/" + friendName, owner, "{}")
+                .andExpect(status().isOk()).andReturn();
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + read(invite).get("id").asLong()
+                + "/accept", friend, "{}").andExpect(status().isOk());
+
+        var body = objectMapper.createObjectNode().put("title", "Spotkanie").put("location", "Park")
+                .put("description", "Zapraszamy").put("startsAt", "2030-01-01T12:00:00Z");
+        body.putArray("inviteeIds").add(outsiderId);
+        mockMutation(HttpMethod.POST, "/api/events", owner, body.toString()).andExpect(status().isBadRequest());
+        body.putArray("inviteeIds").add(friendId);
+        var created = mockMutation(HttpMethod.POST, "/api/events", owner, body.toString())
+                .andExpect(status().isOk()).andReturn();
+        var eventId = read(created).get("id").asLong();
+        var eventPath = "/api/events/" + eventId;
+        mockMutation(HttpMethod.POST, eventPath + "/invitations", owner,
+                "{\"inviteeIds\":[" + friendId + "]}").andExpect(status().isBadRequest());
+        mockMutation(HttpMethod.POST, eventPath + "/invitations", friend,
+                "{\"inviteeIds\":[" + outsiderId + "]}").andExpect(status().isForbidden());
+        var list = mockMvc.perform(get("/api/events").cookie(sessionCookie(friend)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals("PENDING", read(list).get(0).get("ownStatus").asText());
+        var notices = mockMvc.perform(get("/api/notifications").cookie(sessionCookie(friend)))
+                .andExpect(status().isOk()).andReturn();
+        assertTrue(StreamSupport.stream(read(notices).spliterator(), false).anyMatch(item ->
+                "EVENT_INVITATION".equals(item.get("type").asText()) && item.get("eventId").asLong() == eventId));
+
+        mockMultipartMutation(HttpMethod.PUT, eventPath + "/cover", owner, Map.of(), pngImage())
+                .andExpect(status().isOk());
+        mockMultipartMutation(HttpMethod.PUT, eventPath + "/cover", owner, Map.of(),
+                new MockMultipartFile("image", "bad.png", "image/png", new byte[] {1, 2, 3}))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(eventPath + "/cover").cookie(sessionCookie(friend))).andExpect(status().isOk());
+        mockMvc.perform(get(eventPath).cookie(sessionCookie(outsider))).andExpect(status().isForbidden());
+        mockMvc.perform(get(eventPath + "/cover").cookie(sessionCookie(outsider))).andExpect(status().isForbidden());
+        mockMvc.perform(get(eventPath + "/posts").cookie(sessionCookie(friend))).andExpect(status().isForbidden());
+        mockMultipartMutation(HttpMethod.POST, eventPath + "/posts", friend, Map.of("content", "Hej"))
+                .andExpect(status().isForbidden());
+        mockMutation(HttpMethod.PUT, eventPath + "/response", friend, "{\"status\":\"ACCEPTED\"}")
+                .andExpect(status().isOk());
+        var post = mockMultipartMutation(HttpMethod.POST, eventPath + "/posts", friend,
+                Map.of("content", "Zdjęcie"), pngImage()).andExpect(status().isOk()).andReturn();
+        var postId = read(post).get("id").asLong();
+        mockMvc.perform(get(eventPath + "/posts/" + postId + "/image").cookie(sessionCookie(friend)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(eventPath + "/posts/" + postId + "/image").cookie(sessionCookie(outsider)))
+                .andExpect(status().isForbidden());
+        mockMutation(HttpMethod.PUT, eventPath + "/response", friend, "{\"status\":\"DECLINED\"}")
+                .andExpect(status().isOk());
+        mockMvc.perform(get(eventPath + "/posts/" + postId + "/image").cookie(sessionCookie(friend)))
+                .andExpect(status().isForbidden());
+        mockMutation(HttpMethod.PUT, eventPath + "/response", friend, "{\"status\":\"ACCEPTED\"}")
+                .andExpect(status().isOk());
+        var posts = mockMvc.perform(get(eventPath + "/posts").cookie(sessionCookie(friend)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals("Zdjęcie", read(posts).get("posts").get(0).get("content").asText());
+        mockMutation(HttpMethod.DELETE, eventPath, friend, "{}").andExpect(status().isForbidden());
+        mockMutation(HttpMethod.DELETE, eventPath, owner, "{}").andExpect(status().isNoContent());
+    }
+
+    @Test
+    void eventsInviteAllFriendsAndRejectInvalidBatches() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var ownerName = "bulk_" + suffix;
+        var owner = register(ownerName);
+        var ownerAccount = users.findByUsernameIgnoreCase(ownerName).orElseThrow();
+        var friendIds = new ArrayList<Long>();
+        for (int i = 0; i < 200; i++) {
+            var name = "f" + i + "_" + suffix;
+            var friend = users.save(new UserAccount(name, name + "@example.test", "hash", name));
+            var friendship = i % 2 == 0 ? new Friendship(ownerAccount, friend) : new Friendship(friend, ownerAccount);
+            friendship.setStatus(Friendship.Status.ACCEPTED);
+            friendships.save(friendship);
+            friendIds.add(friend.getId());
+        }
+        var outsider = users.save(new UserAccount("other_" + suffix, "other_" + suffix + "@example.test", "hash", "Other"));
+        var body = objectMapper.createObjectNode().put("title", "Spotkanie").put("location", "Park")
+                .put("startsAt", "2030-01-01T12:00:00Z");
+        body.set("inviteeIds", objectMapper.valueToTree(friendIds));
+        var created = mockMutation(HttpMethod.POST, "/api/events", owner, body.toString())
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(200, read(created).get("participants").size());
+        var firstEventId = read(created).get("id").asLong();
+        var notificationCount = entityManager.createQuery(
+                        "select count(n) from UserNotification n where n.eventId = :eventId", Long.class)
+                .setParameter("eventId", firstEventId).getSingleResult();
+        assertEquals(200L, notificationCount);
+
+        body.remove("inviteeIds");
+        var empty = mockMutation(HttpMethod.POST, "/api/events", owner, body.toString())
+                .andExpect(status().isOk()).andReturn();
+        var path = "/api/events/" + read(empty).get("id").asLong();
+        var invalid = objectMapper.createObjectNode();
+        invalid.putArray("inviteeIds").add(friendIds.get(0)).add(outsider.getId());
+        mockMutation(HttpMethod.POST, path + "/invitations", owner, invalid.toString())
+                .andExpect(status().isBadRequest());
+        invalid.putArray("inviteeIds").add(friendIds.get(0)).add(friendIds.get(0));
+        mockMutation(HttpMethod.POST, path + "/invitations", owner, invalid.toString())
+                .andExpect(status().isBadRequest());
+        invalid.putArray("inviteeIds").add(friendIds.get(0)).addNull();
+        mockMutation(HttpMethod.POST, path + "/invitations", owner, invalid.toString())
+                .andExpect(status().isBadRequest());
+        invalid.putArray("inviteeIds").add(friendIds.get(0)).add(ownerAccount.getId());
+        mockMutation(HttpMethod.POST, path + "/invitations", owner, invalid.toString())
+                .andExpect(status().isBadRequest());
+        var unchanged = mockMvc.perform(get(path).cookie(sessionCookie(owner)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(0, read(unchanged).get("participants").size());
+        invalid.set("inviteeIds", objectMapper.valueToTree(friendIds));
+        var invited = mockMutation(HttpMethod.POST, path + "/invitations", owner, invalid.toString())
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(200, read(invited).get("participants").size());
+        mockMutation(HttpMethod.POST, path + "/invitations", owner, invalid.toString())
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void deletingUsersRemovesTheirEventsInvitationsAndEventPosts() throws Exception {
+        var suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
+        var adminName = "event_admin_" + suffix;
+        var admin = register(adminName);
+        var adminAccount = users.findByUsernameIgnoreCase(adminName).orElseThrow();
+        adminAccount.setRole(UserRole.ADMIN);
+        users.save(adminAccount);
+        var ownerName = "event_del_" + suffix;
+        var owner = register(ownerName);
+        var guestName = "event_guest_" + suffix;
+        var guest = register(guestName);
+        var guestId = users.findByUsernameIgnoreCase(guestName).orElseThrow().getId();
+        var ownerId = users.findByUsernameIgnoreCase(ownerName).orElseThrow().getId();
+        var invite = mockMutation(HttpMethod.POST, "/api/friend-requests/" + guestName, owner, "{}")
+                .andExpect(status().isOk()).andReturn();
+        mockMutation(HttpMethod.POST, "/api/friend-requests/" + read(invite).get("id").asLong()
+                + "/accept", guest, "{}").andExpect(status().isOk());
+        var body = objectMapper.createObjectNode().put("title", "Wydarzenie").put("location", "Park")
+                .put("startsAt", "2030-01-01T12:00:00Z");
+        body.putArray("inviteeIds").add(guestId);
+        var event = mockMutation(HttpMethod.POST, "/api/events", owner, body.toString())
+                .andExpect(status().isOk()).andReturn();
+        var path = "/api/events/" + read(event).get("id").asLong();
+        mockMutation(HttpMethod.PUT, path + "/response", guest, "{\"status\":\"ACCEPTED\"}")
+                .andExpect(status().isOk());
+        mockMultipartMutation(HttpMethod.POST, path + "/posts", guest, Map.of("content", "Gość"), pngImage())
+                .andExpect(status().isOk());
+        mockMultipartMutation(HttpMethod.PUT, path + "/cover", owner, Map.of(), pngImage())
+                .andExpect(status().isOk());
+        mockMutation(HttpMethod.DELETE, "/api/admin/users/" + guestId, admin, "{}")
+                .andExpect(status().isNoContent());
+        var posts = mockMvc.perform(get(path + "/posts").cookie(sessionCookie(owner)))
+                .andExpect(status().isOk()).andReturn();
+        assertEquals(0, read(posts).get("posts").size());
+        mockMutation(HttpMethod.DELETE, "/api/admin/users/" + ownerId, admin, "{}")
+                .andExpect(status().isNoContent());
+        entityManager.flush();
+        assertTrue(users.findById(ownerId).isEmpty());
     }
 
     private String register(String username) throws Exception {

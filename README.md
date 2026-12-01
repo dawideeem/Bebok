@@ -11,6 +11,13 @@ Bebook is an early social app MVP built with Angular 22, Angular Material, Java 
 - Persistent notifications for new accounts, friend requests, followed-user activity, and incoming messages; message notifications are removed when the recipient displays those messages.
 - Installable PWA with opt-in Web Push alerts for incoming chat messages and activity from followed users.
 - Voice messages in one-to-one and group chats, recorded in the browser up to two minutes and 5 MB.
+- Replies to text, photo and voice messages show a short quote; anonymous senders and hidden scratch content remain private.
+- Search each conversation's message history by text, or filter for photos. Scratch messages are excluded from search.
+- Group albums show conversation photos in a paginated gallery, excluding scratch messages.
+- Private events are separate from chats: organizers can choose a date, place and cover, invite
+  accepted friends, and receive changeable attendance responses. Organizers and confirmed guests
+  can publish text and photos; invitations appear in the in-app notification center. The friend
+  picker supports searching by name or username and selecting all available friends.
 - Scratch messages for text and images: recipients reveal the content by dragging on a shared
   scratch layer and the sender sees the reveal progress live. This is a playful UI layer, not
   encryption; the underlying media is still protected by normal conversation access checks.

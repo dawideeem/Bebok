@@ -94,6 +94,9 @@
 }
 
 @media (max-width: 760px) {
+  :host-context(.chat-active.chat-list-active) .topbar {
+    padding-top: calc(0.65rem + env(safe-area-inset-top, 0px));
+  }
   :host-context(.chat-active:not(.chat-list-active)) .topbar {
     position: fixed;
     z-index: 12;
@@ -113,12 +116,9 @@
     top: calc(100% + 0.1rem);
     right: 0.75rem;
   }
-
-  @media (max-width: 760px) {
-    :host-context(.chat-active:not(.chat-list-active)) .topbar > .wordmark,
-    :host-context(.chat-active:not(.chat-list-active)) .topbar > .toolbar-spacer {
-      display: none;
-    }
+  :host-context(.chat-active:not(.chat-list-active)) .topbar > .wordmark,
+  :host-context(.chat-active:not(.chat-list-active)) .topbar > .toolbar-spacer {
+    display: none;
   }
 }
 

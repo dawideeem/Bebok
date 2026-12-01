@@ -11,6 +11,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.Instant;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @Service
 public class UserNotificationService {
@@ -45,6 +46,35 @@ public class UserNotificationService {
         var notification = notifications.save(new UserNotification(
                 recipient, requester, UserNotification.Type.FRIEND_REQUEST, requestId, null, null));
         deliverAfterCommit(List.of(notification));
+    }
+
+    @Transactional
+    public void notifyEventInvitations(UserAccount organizer, List<UserAccount> recipients, Long eventId) {
+        var created = recipients.stream().map(recipient -> {
+            var notification = new UserNotification(recipient, organizer, UserNotification.Type.EVENT_INVITATION);
+            notification.setEventId(eventId);
+            return notification;
+        }).toList();
+        deliverAfterCommit(notifications.saveAll(created));
+    }
+
+    @Transactional
+    public void removeEventNotifications(Long eventId) {
+        var removed = notifications.findByEventId(eventId);
+        if (removed.isEmpty()) {
+            return;
+        }
+        var deliveries = removed.stream().collect(Collectors.groupingBy(
+                notification -> notification.getRecipient().getUsername(),
+                Collectors.mapping(UserNotification::getId, Collectors.toList())));
+        notifications.deleteAllInBatch(removed);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                deliveries.forEach((username, ids) ->
+                        messaging.convertAndSendToUser(username, "/queue/notification-removals", ids));
+            }
+        });
     }
 
     @Transactional

@@ -27,7 +27,7 @@ class ChatWebSocketControllerTest {
     void returnsBlockedMessageContentToItsSender() {
         var sender = mock(UserAccount.class);
         var authentication = mock(Authentication.class);
-        var request = new SendMessageRequest(9L, "Niewysłana wiadomość");
+        var request = new SendMessageRequest(9L, "Niewysłana wiadomość", false, false, 42L);
         when(authentication.getName()).thenReturn("ada");
         when(sender.getUsername()).thenReturn("ada");
         when(users.requireByUsername("ada")).thenReturn(sender);
@@ -36,7 +36,8 @@ class ChatWebSocketControllerTest {
         verify(messaging).convertAndSendToUser(eq("ada"), eq("/queue/errors"),
                 argThat(payload -> payload instanceof Map<?, ?> data
                         && data.get("conversationId").equals(9L)
-                        && data.get("unsentContent").equals("Niewysłana wiadomość")));
+                        && data.get("unsentContent").equals("Niewysłana wiadomość")
+                        && data.get("replyToId").equals(42L)));
         verifyNoMoreInteractions(messaging);
     }
 

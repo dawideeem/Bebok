@@ -54,14 +54,24 @@ public class ChatRestController {
         return chats.history(conversationId, beforeMessageId, user);
     }
 
+    @GetMapping("/{conversationId}/messages/search")
+    public MessageSearchPage search(@PathVariable Long conversationId,
+                                    @RequestParam(defaultValue = "") String search,
+                                    @RequestParam(defaultValue = "false") boolean photosOnly,
+                                    @RequestParam(required = false) Long beforeMessageId,
+                                    @AuthenticationPrincipal UserAccount user) {
+        return chats.search(conversationId, search, photosOnly, beforeMessageId, user);
+    }
+
     @PostMapping(value = "/{conversationId}/messages/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public MessageView sendImage(@PathVariable Long conversationId,
                                  @RequestParam("image") MultipartFile image,
                                  @RequestParam(value = "content", required = false) String content,
                                  @RequestParam(value = "scratchCovered", defaultValue = "false") boolean scratchCovered,
                                  @RequestParam(value = "anonymous", defaultValue = "false") boolean anonymous,
+                                 @RequestParam(value = "replyToId", required = false) Long replyToId,
                                  @AuthenticationPrincipal UserAccount user) throws IOException {
-        var message = chats.sendImage(conversationId, content, image, user, scratchCovered, anonymous);
+        var message = chats.sendImage(conversationId, content, image, user, scratchCovered, anonymous, replyToId);
         for (var username : chats.participantUsernames(conversationId, user)) {
             messaging.convertAndSendToUser(username, "/queue/messages", message);
         }
@@ -71,8 +81,9 @@ public class ChatRestController {
     @PostMapping(value = "/{conversationId}/messages/audio", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public MessageView sendAudio(@PathVariable Long conversationId,
                                  @RequestParam("audio") MultipartFile audio,
+                                 @RequestParam(value = "replyToId", required = false) Long replyToId,
                                  @AuthenticationPrincipal UserAccount user) throws IOException {
-        var message = chats.sendAudio(conversationId, audio, user);
+        var message = chats.sendAudio(conversationId, audio, user, replyToId);
         for (var username : chats.participantUsernames(conversationId, user)) {
             messaging.convertAndSendToUser(username, "/queue/messages", message);
         }

@@ -43,6 +43,8 @@ class NotificationMigrationTest {
                         + "CONSTRAINT group_change_proposals_type_check "
                         + "CHECK (type IN ('NICKNAME', 'GROUP_NAME', 'GROUP_PHOTO', 'CROWN_TITLE')))");
                 statement.execute("INSERT INTO group_change_proposals (type) VALUES ('NICKNAME')");
+                statement.execute("CREATE TABLE chat_messages (id BIGINT PRIMARY KEY)");
+                statement.execute("INSERT INTO chat_messages (id) VALUES (1), (2)");
                 assertThrows(SQLException.class,
                         () -> statement.execute("INSERT INTO group_change_proposals (type) VALUES ('YELLOW_CARD')"));
                 assertThrows(SQLException.class,
@@ -61,9 +63,16 @@ class NotificationMigrationTest {
                         + "VALUES ('CROWN_TRANSFERRED', 10, 42)");
                 statement.execute("INSERT INTO user_notifications (type, post_id) VALUES ('POST_LIKED', 42)");
                 statement.execute("INSERT INTO user_notifications (type, post_id) VALUES ('COMMENT_LIKED', 42)");
+                statement.execute("INSERT INTO user_notifications (type, event_id) VALUES ('EVENT_INVITATION', 7)");
                 assertThrows(SQLException.class,
                         () -> statement.execute("INSERT INTO user_notifications (type) VALUES ('INVALID')"));
                 statement.execute("INSERT INTO group_change_proposals (type) VALUES ('YELLOW_CARD')");
+                statement.execute("UPDATE chat_messages SET reply_to_id = 1 WHERE id = 2");
+                statement.execute("DELETE FROM chat_messages WHERE id = 1");
+                try (var result = statement.executeQuery("SELECT reply_to_id FROM chat_messages WHERE id = 2")) {
+                    result.next();
+                    assertEquals(null, result.getObject(1));
+                }
                 assertThrows(SQLException.class,
                         () -> statement.execute("INSERT INTO group_change_proposals (type) VALUES ('INVALID')"));
                 try (var result = statement.executeQuery("SELECT COUNT(*) FROM group_change_proposals")) {
@@ -72,7 +81,7 @@ class NotificationMigrationTest {
                 }
                 try (var result = statement.executeQuery("SELECT COUNT(*) FROM user_notifications")) {
                     result.next();
-                    assertEquals(4, result.getInt(1));
+                    assertEquals(5, result.getInt(1));
                 }
                 try (var result = statement.executeQuery(
                         "SELECT post_id FROM user_notifications WHERE type = 'CROWN_TRANSFERRED'")) {

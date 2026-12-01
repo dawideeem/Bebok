@@ -13,6 +13,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.Map;
+import java.util.HashMap;
 
 @Validated
 @Controller
@@ -33,10 +34,13 @@ public class ChatWebSocketController {
         MessageView message;
         try {
             message = chats.send(request, sender);
-        } catch (GroupChatBlockedException exception) {
-            messaging.convertAndSendToUser(sender.getUsername(), "/queue/errors",
-                    Map.of("message", exception.getMessage(), "conversationId", request.conversationId(),
-                            "unsentContent", request.content()));
+        } catch (IllegalArgumentException exception) {
+            var error = new HashMap<String, Object>();
+            error.put("message", exception.getMessage());
+            error.put("conversationId", request.conversationId());
+            error.put("unsentContent", request.content());
+            if (request.replyToId() != null) error.put("replyToId", request.replyToId());
+            messaging.convertAndSendToUser(sender.getUsername(), "/queue/errors", error);
             return;
         }
         for (var username : chats.participantUsernames(request.conversationId(), sender)) {

@@ -10,11 +10,15 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.BatchSize;
+import org.hibernate.annotations.OnDelete;
+import org.hibernate.annotations.OnDeleteAction;
 
 import java.time.Instant;
 
 @Entity
 @Table(name = "chat_messages")
+@BatchSize(size = 32)
 public class ChatMessage {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -34,6 +38,11 @@ public class ChatMessage {
     private String imagePath;
 
     private String audioPath;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reply_to_id")
+    @OnDelete(action = OnDeleteAction.SET_NULL)
+    private ChatMessage replyTo;
 
     @Column(name = "anonymous_message", nullable = false, columnDefinition = "boolean not null default false")
     private boolean anonymous;
@@ -83,6 +92,8 @@ public class ChatMessage {
     public String getContent() { return content; }
     public String getImagePath() { return imagePath; }
     public String getAudioPath() { return audioPath; }
+    public ChatMessage getReplyTo() { return replyTo; }
+    public void setReplyTo(ChatMessage replyTo) { this.replyTo = replyTo; }
     public boolean isAnonymous() { return anonymous; }
     public boolean isScratchCovered() { return scratchCovered; }
     public String getScratchPath() { return scratchPath; }

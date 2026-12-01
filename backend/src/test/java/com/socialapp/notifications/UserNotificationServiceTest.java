@@ -20,6 +20,29 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class UserNotificationServiceTest {
     @Test
+    void removesDeletedEventNotificationsAfterCommit() {
+        var repository = mock(UserNotificationRepository.class);
+        var messaging = mock(SimpMessagingTemplate.class);
+        var service = new UserNotificationService(repository, mock(UserRepository.class),
+                mock(UserFollowRepository.class), messaging, mock(WebPushService.class));
+        var recipient = mock(UserAccount.class);
+        when(recipient.getUsername()).thenReturn("guest");
+        var notification = new UserNotification(recipient, recipient, UserNotification.Type.EVENT_INVITATION);
+        ReflectionTestUtils.setField(notification, "id", 3L);
+        when(repository.findByEventId(12L)).thenReturn(List.of(notification));
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            service.removeEventNotifications(12L);
+            verify(repository).deleteAllInBatch(List.of(notification));
+            verify(messaging, never()).convertAndSendToUser("guest", "/queue/notification-removals", List.of(3L));
+            TransactionSynchronizationManager.getSynchronizations().forEach(sync -> sync.afterCommit());
+            verify(messaging).convertAndSendToUser("guest", "/queue/notification-removals", List.of(3L));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test
     void deliversLikesToTheAuthorAfterCommitAndSchedulesPush() {
         for (var type : List.of(UserNotification.Type.POST_LIKED, UserNotification.Type.COMMENT_LIKED)) {
             var repository = mock(UserNotificationRepository.class);

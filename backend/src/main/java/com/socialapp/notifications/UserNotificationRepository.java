@@ -12,6 +12,7 @@ public interface UserNotificationRepository extends JpaRepository<UserNotificati
     long deleteByRecipient(UserAccount recipient);
     long deleteByRecipientOrActor(UserAccount recipient, UserAccount actor);
     long deleteByConversationIdIn(List<Long> conversationIds);
+    List<UserNotification> findByEventId(Long eventId);
     List<UserNotification> findByRecipientAndConversationIdAndTypeAndMessageIdIn(
             UserAccount recipient, Long conversationId, UserNotification.Type type, List<Long> messageIds);
     List<UserNotification> findByRecipientAndConversationIdAndTypeAndMessageIdIsNull(

@@ -32,6 +32,8 @@ export class ChatMessageComponent {
   readonly currentUserReacted = input(false);
   readonly reactionPending = input(false);
   readonly pickerOpen = input(false);
+  readonly replyAuthor = input('');
+  readonly replyDisabled = input(false);
   private readonly scratchCanvas = viewChild<ElementRef<HTMLCanvasElement>>('scratchCanvas');
   private scratchPoints: ScratchPoint[] = [];
   private scratchPointerActive = false;
@@ -44,6 +46,7 @@ export class ChatMessageComponent {
   readonly pickerClosed = output<void>();
   readonly reactionToggled = output<string>();
   readonly scratchUpdated = output<string>();
+  readonly replyRequested = output<void>();
 
   constructor() {
     afterRenderEffect(() => {

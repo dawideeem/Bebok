@@ -110,6 +110,19 @@
             <p class="connection-error" role="status">{{ app().realtimeError() }}</p>
           }
         </div>
+        <button
+          class="chat-search-toggle"
+          type="button"
+          aria-label="Szukaj w rozmowie"
+          title="Szukaj w rozmowie"
+          [attr.aria-expanded]="chatView() === 'search'"
+          (click)="chatView.set(chatView() === 'search' ? null : 'search')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5" />
+            <path d="M15.5 15.5 21 21" />
+          </svg>
+        </button>
         @if (conversation.group) {
           <button
             class="group-settings-toggle"
@@ -123,6 +136,18 @@
           </button>
         }
       </header>
+      @if (chatView() === 'search') {
+        <app-chat-search [app]="app()" [conversationId]="conversation.id"
+                         (closed)="chatView.set(null)" (albumRequested)="chatView.set('album')" />
+      } @else if (chatView() === 'album' && conversation.group) {
+        <app-chat-search [app]="app()" [conversationId]="conversation.id" [album]="true"
+                         (closed)="chatView.set(null)" />
+      } @else {
+      @if (conversation.group) {
+        <button type="button" class="group-album-link" (click)="chatView.set('album')">
+          <span aria-hidden="true">▧</span> Album grupowy
+        </button>
+      }
       @if (conversation.group) {
         <app-group-settings-panel [app]="app()" [conversation]="conversation" />
       }
@@ -161,6 +186,8 @@
             [currentUserReacted]="app().hasCurrentUserReacted(message)"
             [reactionPending]="app().pendingReactionMessageIds().has(message.id)"
             [pickerOpen]="app().reactionPickerMessageId() === message.id"
+            [replyAuthor]="message.replyTo ? app().replyAuthor(message.replyTo!) : ''"
+            [replyDisabled]="app().chatBlocked() || app().recordingVoice() || app().sendingVoice() || app().sendingImage()"
             (profileOpened)="app().openUserProfile($event)"
             (metaToggled)="app().toggleMessageMeta(message.id, $event)"
             (contentLoaded)="app().onMessageContentLoaded()"
@@ -168,6 +195,7 @@
             (pickerClosed)="app().reactionPickerMessageId.set(null)"
             (reactionToggled)="app().toggleMessageReaction(message.id, $event)"
             (scratchUpdated)="app().updateMessageScratch(message, $event)"
+            (replyRequested)="app().selectReply(message)"
           />
         } @empty {
           <div class="empty-state message-empty">
@@ -207,6 +235,15 @@
           }
         </p>
       } @else {
+      @if (app().replyTarget(); as reply) {
+        <div class="reply-composer-preview">
+          <div>
+            <strong>Odpowiadasz: {{ app().replyAuthor(reply) }}</strong>
+            <span>{{ reply.preview }}</span>
+          </div>
+          <button type="button" aria-label="Anuluj odpowiedź" (click)="app().replyTarget.set(null)">×</button>
+        </div>
+      }
       <app-chat-composer
         [form]="app().messageForm"
         [conversationId]="conversation.id"
@@ -227,6 +264,7 @@
         (emojiPickerOpened)="app().reactionPickerMessageId.set(null)"
         (modeToggled)="app().toggleMessageMode($event)"
       />
+      }
       }
       }
     } @else {

@@ -9,6 +9,7 @@ import {
   FriendRequest,
   FollowStatus,
   MessageHistoryPage,
+  MessageSearchPage,
   MessageReaction,
   PostComment,
   PostCommentPage,
@@ -19,11 +20,60 @@ import {
   SocialPost,
   GroupChangeProposal,
   GroupCardStatus,
+  CommunityEvent,
+  EventAttendance,
+  EventPost,
+  EventPostPage,
 } from './social.models';
 
 @Injectable({ providedIn: 'root' })
 export class SocialApiService {
   private readonly http = inject(HttpClient);
+
+  getEvents(): Observable<CommunityEvent[]> {
+    return this.http.get<CommunityEvent[]>('/api/events');
+  }
+
+  getEvent(id: number): Observable<CommunityEvent> {
+    return this.http.get<CommunityEvent>(`/api/events/${id}`);
+  }
+
+  createEvent(data: { title: string; description: string; location: string; startsAt: string;
+    inviteeIds: number[] }): Observable<CommunityEvent> {
+    return this.http.post<CommunityEvent>('/api/events', data);
+  }
+
+  inviteToEvent(id: number, inviteeIds: number[]): Observable<CommunityEvent> {
+    return this.http.post<CommunityEvent>(`/api/events/${id}/invitations`, { inviteeIds });
+  }
+
+  respondToEvent(id: number, status: Exclude<EventAttendance, 'PENDING'>): Observable<CommunityEvent> {
+    return this.http.put<CommunityEvent>(`/api/events/${id}/response`, { status });
+  }
+
+  uploadEventCover(id: number, image: File): Observable<CommunityEvent> {
+    const form = new FormData();
+    form.set('image', image);
+    return this.http.put<CommunityEvent>(`/api/events/${id}/cover`, form);
+  }
+
+  getEventPosts(id: number, beforeId?: number): Observable<EventPostPage> {
+    return this.http.get<EventPostPage>(`/api/events/${id}/posts`, {
+      params: beforeId === undefined ? {} : { beforeId },
+    });
+  }
+
+  createEventPost(id: number, content: string, image: File | null): Observable<EventPost> {
+    return this.http.post<EventPost>(`/api/events/${id}/posts`, this.postForm(content, image));
+  }
+
+  deleteEventPost(id: number, postId: number): Observable<void> {
+    return this.http.delete<void>(`/api/events/${id}/posts/${postId}`);
+  }
+
+  deleteEvent(id: number): Observable<void> {
+    return this.http.delete<void>(`/api/events/${id}`);
+  }
 
   getGroupCards(conversationId: number): Observable<GroupCardStatus[]> {
     return this.http.get<GroupCardStatus[]>(`/api/chats/${conversationId}/cards`);
@@ -214,11 +264,19 @@ export class SocialApiService {
       : this.http.get<MessageHistoryPage>(url, { params: { beforeMessageId } });
   }
 
+  searchMessages(
+    conversationId: number, search: string, photosOnly: boolean, beforeMessageId?: number,
+  ): Observable<MessageSearchPage> {
+    const params: Record<string, string | number | boolean> = { search, photosOnly };
+    if (beforeMessageId !== undefined) params['beforeMessageId'] = beforeMessageId;
+    return this.http.get<MessageSearchPage>(`/api/chats/${conversationId}/messages/search`, { params });
+  }
+
   sendChatImage(
     conversationId: number,
     image: File,
     content: string,
-    options: { scratchCovered?: boolean; anonymous?: boolean } = {},
+    options: { scratchCovered?: boolean; anonymous?: boolean; replyToId?: number } = {},
   ): Observable<ChatMessage> {
     const form = new FormData();
     form.set('image', image);
@@ -229,12 +287,18 @@ export class SocialApiService {
     if (options.anonymous) {
       form.set('anonymous', 'true');
     }
+    if (options.replyToId !== undefined) {
+      form.set('replyToId', String(options.replyToId));
+    }
     return this.http.post<ChatMessage>(`/api/chats/${conversationId}/messages/image`, form);
   }
 
-  sendChatAudio(conversationId: number, audio: File): Observable<ChatMessage> {
+  sendChatAudio(conversationId: number, audio: File, replyToId?: number): Observable<ChatMessage> {
     const form = new FormData();
     form.set('audio', audio);
+    if (replyToId !== undefined) {
+      form.set('replyToId', String(replyToId));
+    }
     return this.http.post<ChatMessage>(`/api/chats/${conversationId}/messages/audio`, form);
   }
 

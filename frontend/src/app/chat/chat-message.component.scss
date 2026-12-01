@@ -76,6 +76,24 @@
   white-space: pre-wrap;
 }
 
+.message-quote {
+  display: grid;
+  min-width: 0;
+  gap: 0.1rem;
+  margin: 0.3rem 0;
+  padding: 0.3rem 0.55rem;
+  border-left: 3px solid var(--bebok-purple);
+  border-radius: 0.4rem;
+  background: var(--bebok-surface-soft);
+  font-size: 0.75rem;
+}
+
+.message-quote span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .message-meta-collapse {
   display: grid;
   grid-template-rows: 0fr;
@@ -100,7 +118,7 @@
   justify-content: flex-end;
   align-items: center;
   gap: 0.4rem;
-  padding-right: 1.5rem;
+  padding-right: 3.8rem;
   color: var(--bebok-muted);
   font-size: 0.68rem;
 }
@@ -132,6 +150,7 @@
   z-index: 2;
 }
 
+.message-reply-toggle,
 .message-reaction-toggle,
 .message-reaction-picker {
   pointer-events: auto;
@@ -167,11 +186,13 @@
 }
 
 .reaction-chip:disabled,
+.message-reply-toggle:disabled,
 .message-reaction-toggle:disabled {
   cursor: wait;
   opacity: 0.6;
 }
 
+.message-reply-toggle,
 .message-reaction-toggle {
   display: grid;
   width: 2rem;
@@ -187,6 +208,13 @@
     color 140ms ease;
 }
 
+.message-reply-toggle {
+  font: inherit;
+  font-size: 1.2rem;
+}
+
+.message-reply-toggle:hover,
+.message-reply-toggle:focus-visible,
 .message-reaction-toggle:hover,
 .message-reaction-toggle:focus-visible {
   background: var(--bebok-surface-soft);

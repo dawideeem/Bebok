@@ -60,6 +60,9 @@
       >
         Znajomi
       </button>
+      <button mat-button [class.active]="activePanel() === 'events'" (click)="panelSelected.emit('events')">
+        Wydarzenia
+      </button>
       <button
         mat-button
         [class.active]="activePanel() === 'settings'"

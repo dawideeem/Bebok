@@ -14,6 +14,7 @@ import {
   AppNotification,
   ChatMessage,
   Conversation,
+  MessageSearchPage,
   Profile,
   SocialPost,
 } from './social.models';
@@ -57,10 +58,13 @@ describe('App', () => {
       updatePost: () => of({}),
       deletePost: () => of(undefined),
       getFriends: () => of([]),
+      getEvents: () => of([]),
+      getEvent: () => of({}),
       getRequests: () => of([]),
       getSuggestions: () => of([]),
       getConversations: () => of([]),
       getMessages: () => of({ messages: [], hasMore: false }),
+      searchMessages: () => of({ messages: [], hasMore: false }),
       sendChatImage: () => of({}),
       sendChatAudio: () => of({}),
       getGroupChangeProposals: () => of([]),
@@ -115,6 +119,263 @@ describe('App', () => {
         { provide: PushNotificationService, useValue: pushNotifications },
       ],
     }).compileComponents();
+  });
+
+  it('opens event invitations from notifications', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const app = fixture.componentInstance;
+    app.openNotification({
+      id: 7, type: 'EVENT_INVITATION', user, createdAt: user.createdAt, read: false,
+      friendRequestId: null, conversationId: null, messagePreview: null, eventId: 12,
+    });
+    expect(app.activePanel()).toBe('events');
+    expect(app.initialEventId()).toBe(12);
+  });
+
+  it('replies with a quote and restores it when the send is rejected', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const friend = { ...user, id: 2, username: 'bea', displayName: 'Bea' };
+    const original: ChatMessage = {
+      id: 9, conversationId: 20, senderUsername: 'bea', content: 'Cześć!',
+      sentAt: user.createdAt, displayedAt: null, reactions: [], imageUrl: null,
+      audioUrl: null, readBy: [],
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const realtime = TestBed.inject(ChatRealtimeService);
+    realtime.connectionState.set('connected');
+    const send = vi.spyOn(realtime, 'send');
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const app = fixture.componentInstance;
+    app.setActivePanel('chat');
+    app.selectedConversation.set({ id: 20, friend, lastMessage: '', updatedAt: user.createdAt });
+    realtime.messages.set([original]);
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('[aria-label="Odpowiedz na wiadomość"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.reply-composer-preview')?.textContent).toContain('Bea');
+    app.messageForm.controls.content.setValue('Hej!');
+    app.sendMessage();
+    expect(send).toHaveBeenCalledWith(20, 'Hej!', {
+      scratchCovered: false, anonymous: false, replyToId: 9,
+    });
+    expect(app.replyTarget()).toBeNull();
+    realtime.blockedMessages.set([{ conversationId: 20, content: 'Hej!', replyToId: 9 }]);
+    fixture.detectChanges();
+    expect(app.replyTarget()?.id).toBe(9);
+    expect(app.messageForm.controls.content.value).toBe('Hej!');
+
+    realtime.messages.set([{
+      ...original, id: 10, senderUsername: 'ada', content: 'Hej!',
+      replyTo: { id: 9, senderUsername: 'bea', preview: 'Cześć!' },
+    }]);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.message-quote')?.textContent).toContain('Cześć!');
+    app.selectReply({ ...original, anonymous: true, senderUsername: null, scratchCovered: true });
+    expect(app.replyTarget()).toEqual({ id: 9, senderUsername: null, preview: 'Zdrapka' });
+  });
+
+  it('searches photos and paginates results in the selected conversation', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const friend = { ...user, id: 2, username: 'bea', displayName: 'Bea' };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const search = vi.spyOn(TestBed.inject(SocialApiService), 'searchMessages')
+      .mockReturnValueOnce(of({ messages: [{
+        id: 9, senderUsername: 'bea', content: 'Wakacje',
+        sentAt: user.createdAt, imageUrl: '/api/chats/20/messages/9/image',
+      }], hasMore: true }))
+      .mockReturnValueOnce(of({ messages: [{
+        id: 8, senderUsername: null, content: 'Drugie zdjęcie',
+        sentAt: user.createdAt, imageUrl: '/api/chats/20/messages/8/image',
+      }], hasMore: false }));
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set({ id: 20, friend, lastMessage: '', updatedAt: user.createdAt });
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('[aria-label="Szukaj w rozmowie"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('#chat-search') as HTMLInputElement;
+    input.value = 'wakacje';
+    input.dispatchEvent(new Event('input'));
+    (fixture.nativeElement.querySelector('.photo-filter input') as HTMLInputElement).click();
+    (fixture.nativeElement.querySelector('.search-form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    expect(search).toHaveBeenCalledWith(20, 'wakacje', true, undefined);
+    expect(fixture.nativeElement.querySelector('.result')?.textContent).toContain('Bea');
+    expect(fixture.nativeElement.querySelector('.result img')?.getAttribute('src'))
+      .toBe('/api/chats/20/messages/9/image');
+    (fixture.nativeElement.querySelector('.more') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(search).toHaveBeenLastCalledWith(20, 'wakacje', true, 9);
+    expect(fixture.nativeElement.querySelectorAll('.result')).toHaveLength(2);
+    expect(fixture.nativeElement.querySelectorAll('.result')[1].textContent).toContain('Anonim');
+    (fixture.nativeElement.querySelector('[aria-label="Zamknij wyszukiwarkę"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.search-panel')).toBeNull();
+  });
+
+  it('discards search results from a conversation that is no longer selected', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const friend = { ...user, id: 2, username: 'bea', displayName: 'Bea' };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const pending = new Subject<MessageSearchPage>();
+    const search = vi.spyOn(TestBed.inject(SocialApiService), 'searchMessages').mockReturnValue(pending);
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set({ id: 20, friend, lastMessage: '', updatedAt: user.createdAt });
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('[aria-label="Szukaj w rozmowie"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('#chat-search') as HTMLInputElement;
+    input.value = 'sekret';
+    input.dispatchEvent(new Event('input'));
+    (fixture.nativeElement.querySelector('.search-form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.componentInstance.selectedConversation.set({ id: 21, friend, lastMessage: '', updatedAt: user.createdAt });
+    fixture.detectChanges();
+    pending.next({ messages: [{ id: 9, senderUsername: 'bea', content: 'Stara rozmowa',
+      sentAt: user.createdAt, imageUrl: null }], hasMore: false });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.result')).toBeNull();
+    expect((fixture.nativeElement.querySelector('#chat-search') as HTMLInputElement).value).toBe('');
+    search.mockReturnValue(throwError(() => new Error('network error')));
+    (fixture.nativeElement.querySelector('.photo-filter input') as HTMLInputElement).click();
+    (fixture.nativeElement.querySelector('.search-form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    expect(search).toHaveBeenLastCalledWith(21, '', true, undefined);
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent)
+      .toContain('Nie udało się wyszukać');
+  });
+
+  it('opens a group album, pages through photos and refreshes it', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const friend = { ...user, id: 2, username: 'bea', displayName: 'Bea' };
+    const group: Conversation = {
+      id: 20, group: true, name: 'Paczka', friend: null, participants: [user, friend],
+      lastMessage: '', updatedAt: user.createdAt,
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const first = { id: 9, senderUsername: 'bea', content: 'Wycieczka',
+      sentAt: user.createdAt, imageUrl: '/api/chats/20/messages/9/image' };
+    const second = { id: 8, senderUsername: null, content: '',
+      sentAt: user.createdAt, imageUrl: '/api/chats/20/messages/8/image' };
+    const search = vi.spyOn(TestBed.inject(SocialApiService), 'searchMessages')
+      .mockReturnValueOnce(of({ messages: [first], hasMore: true }))
+      .mockReturnValueOnce(of({ messages: [second], hasMore: false }))
+      .mockReturnValueOnce(of({ messages: [first], hasMore: false }));
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(group);
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('.group-album-link') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(search).toHaveBeenCalledWith(20, '', true, undefined);
+    expect(fixture.nativeElement.querySelector('.album-item')?.textContent).toContain('Bea');
+    expect(fixture.nativeElement.querySelector('.album-item img')?.getAttribute('src')).toBe(first.imageUrl);
+    expect(fixture.nativeElement.querySelector('.album-item a')?.getAttribute('href')).toBe(first.imageUrl);
+    (fixture.nativeElement.querySelector('.more') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(search).toHaveBeenLastCalledWith(20, '', true, 9);
+    expect(fixture.nativeElement.querySelectorAll('.album-item')).toHaveLength(2);
+    expect(fixture.nativeElement.querySelectorAll('.album-item')[1].textContent).toContain('Anonim');
+    (fixture.nativeElement.querySelector('.refresh') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(search).toHaveBeenLastCalledWith(20, '', true, undefined);
+    expect(fixture.nativeElement.querySelectorAll('.album-item')).toHaveLength(1);
+    (fixture.nativeElement.querySelector('[aria-label="Zamknij album"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.group-album-link')).toBeTruthy();
+
+    (fixture.nativeElement.querySelector('[aria-label="Szukaj w rozmowie"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.album-shortcut')).toBeTruthy();
+    fixture.componentInstance.selectedConversation.set({
+      id: 21, friend, lastMessage: '', updatedAt: user.createdAt,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.album-shortcut')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.group-album-link')).toBeNull();
+  });
+
+  it('reloads the album for a new group and ignores an earlier response', async () => {
+    const user: Profile = {
+      id: 1, username: 'ada', displayName: 'Ada', bio: '', photoUrl: null,
+      availability: 'AVAILABLE', customStatus: '', createdAt: '2026-01-01T00:00:00Z',
+    };
+    const group: Conversation = {
+      id: 20, group: true, name: 'Paczka', friend: null, participants: [user],
+      lastMessage: '', updatedAt: user.createdAt,
+    };
+    const auth = TestBed.inject(AuthService);
+    auth.currentUser.set(user);
+    vi.spyOn(auth, 'initialize').mockReturnValue(of(user));
+    vi.spyOn(TestBed.inject(SocialApiService), 'getProfile').mockReturnValue(of(user));
+    const pending = new Subject<MessageSearchPage>();
+    const search = vi.spyOn(TestBed.inject(SocialApiService), 'searchMessages')
+      .mockReturnValueOnce(pending)
+      .mockReturnValueOnce(throwError(() => new Error('offline')))
+      .mockReturnValueOnce(of({ messages: [], hasMore: false }));
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    fixture.componentInstance.setActivePanel('chat');
+    fixture.componentInstance.selectedConversation.set(group);
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.group-album-link') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    fixture.componentInstance.selectedConversation.set({ ...group, id: 21 });
+    fixture.detectChanges();
+    pending.next({ messages: [{ id: 5, senderUsername: 'ada', content: 'Stara grupa',
+      sentAt: user.createdAt, imageUrl: '/api/chats/20/messages/5/image' }], hasMore: false });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.album-item')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role="alert"]')?.textContent).toContain('Nie udało się wczytać albumu');
+    (fixture.nativeElement.querySelector('.retry') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(search).toHaveBeenLastCalledWith(21, '', true, undefined);
+    expect(fixture.nativeElement.querySelector('.search-results')?.textContent).toContain('W albumie nie ma jeszcze zdjęć');
+    fixture.componentInstance.selectedConversation.set({
+      id: 22, friend: user, lastMessage: '', updatedAt: user.createdAt,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-label="Album grupowy"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.group-album-link')).toBeNull();
   });
 
   it('links to installation instructions on the login screen', async () => {
@@ -618,7 +879,7 @@ describe('App', () => {
 
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(fixture.componentInstance.activePanel()).toBe('people');
-    expect(fixture.nativeElement.querySelectorAll('.main-nav button')).toHaveLength(4);
+    expect(fixture.nativeElement.querySelectorAll('.main-nav button')).toHaveLength(5);
 
     toggle.click();
     fixture.detectChanges();
@@ -1809,6 +2070,10 @@ describe('App', () => {
 
     const component = fixture.componentInstance;
     component.setActivePanel('chat');
+    component.selectedConversation.set(null);
+    component.mobileConversationListOpen.set(false);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).classList.contains('chat-list-active')).toBe(true);
     component.conversations.set([conversation]);
     component.selectConversation(conversation);
     fixture.detectChanges();
@@ -2036,6 +2301,7 @@ describe('App', () => {
     fixture.componentInstance.selectedConversation.set(conversation);
     fixture.componentInstance.conversations.set([conversation]);
     fixture.componentInstance.messageForm.controls.content.setValue('Wspomnienia');
+    fixture.componentInstance.selectReply({ ...photoMessage, id: 8, content: 'Poprzednia wiadomość' });
     fixture.detectChanges();
 
     const file = new File(['image'], 'photo.png', { type: 'image/png' });
@@ -2050,8 +2316,10 @@ describe('App', () => {
       expect(sendImage).toHaveBeenCalledWith(conversation.id, file, 'Wspomnienia', {
         scratchCovered: false,
         anonymous: false,
+        replyToId: 8,
       }),
     );
+    expect(fixture.componentInstance.replyTarget()).toBeNull();
     expect(fixture.nativeElement.querySelector('.message-image')?.getAttribute('src')).toBe(
       photoMessage.imageUrl,
     );
@@ -2133,6 +2401,7 @@ describe('App', () => {
       fixture.componentInstance.setActivePanel('chat');
       fixture.componentInstance.selectedConversation.set(conversation);
       fixture.componentInstance.conversations.set([conversation]);
+      fixture.componentInstance.selectReply({ ...voiceMessage, id: 8, content: 'Poprzednia wiadomość' });
       fixture.detectChanges();
 
       await fixture.componentInstance.startVoiceRecording();
@@ -2142,6 +2411,8 @@ describe('App', () => {
       expect(sendAudio).toHaveBeenCalledOnce();
       expect(sendAudio.mock.calls[0][0]).toBe(conversation.id);
       expect(sendAudio.mock.calls[0][1].type).toBe('audio/webm');
+      expect(sendAudio.mock.calls[0][2]).toBe(8);
+      expect(fixture.componentInstance.replyTarget()).toBeNull();
       expect(trackStop).toHaveBeenCalledOnce();
       expect(fixture.componentInstance.conversations()[0].lastMessage).toBe('🎤 Głosówka');
       fixture.detectChanges();

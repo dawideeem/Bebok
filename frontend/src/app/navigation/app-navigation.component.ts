@@ -4,7 +4,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { AppNotification, Profile } from '../social.models';
 import { NotificationCenterComponent } from './notification-center.component';
 
-export type NavigationPanel = 'home' | 'chat' | 'people' | 'profile' | 'settings' | 'admin';
+export type NavigationPanel = 'home' | 'chat' | 'people' | 'events' | 'profile' | 'settings' | 'admin';
 
 @Component({
   selector: 'app-navigation',

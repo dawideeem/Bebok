@@ -205,6 +205,12 @@
       <app-profile-screen [app]="screenController" [postInteractions]="postInteractions" />
     } @else if (activePanel() === 'people') {
       <app-people-screen [app]="screenController" />
+    } @else if (activePanel() === 'events') {
+      @defer (on immediate) {
+        <app-events-screen [friends]="friends()" [currentUserId]="auth.currentUser()!.id" [initialEventId]="initialEventId()" />
+      } @placeholder {
+        <p role="status">Wczytuję wydarzenia…</p>
+      }
     } @else if (activePanel() === 'settings') {
       <app-settings-screen [app]="screenController" />
     } @else if (activePanel() === 'admin' && auth.currentUser()?.admin) {

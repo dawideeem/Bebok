@@ -47,6 +47,8 @@ export class NotificationCenterComponent {
         return 'Polubienie komentarza';
       case 'CROWN_TRANSFERRED':
         return 'Korona przeszła dalej';
+      case 'EVENT_INVITATION':
+        return 'Zaproszenie na wydarzenie';
     }
   }
 
@@ -68,6 +70,8 @@ export class NotificationCenterComponent {
         return `${notification.user.displayName} polubił(a) Twój komentarz.`;
       case 'CROWN_TRANSFERRED':
         return `${notification.user.displayName} przejął(a) koronę Twojej grupy.`;
+      case 'EVENT_INVITATION':
+        return `${notification.user.displayName} zaprasza Cię na wydarzenie.`;
     }
   }
 }

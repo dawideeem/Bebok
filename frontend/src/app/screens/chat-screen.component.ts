@@ -7,6 +7,9 @@ import {
   afterNextRender,
   inject,
   input,
+  effect,
+  signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
@@ -17,6 +20,7 @@ import { ChatMessageComponent } from '../chat/chat-message.component';
 import { ProfileAvatar } from '../profile-avatar';
 import { ConversationListComponent } from './conversation-list.component';
 import { GroupSettingsPanelComponent } from './group-settings-panel.component';
+import { ChatSearchComponent } from './chat-search.component';
 
 @Component({
   selector: 'app-chat-screen',
@@ -29,18 +33,26 @@ import { GroupSettingsPanelComponent } from './group-settings-panel.component';
     ChatComposerComponent,
     ConversationListComponent,
     GroupSettingsPanelComponent,
+    ChatSearchComponent,
   ],
   templateUrl: './chat-screen.component.html',
   styleUrl: './chat-screen.component.scss',
 })
 export class ChatScreenComponent {
   readonly app = input.required<App>();
+  readonly chatView = signal<'search' | 'album' | null>(null);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
   private readonly messageList = viewChild<ElementRef<HTMLDivElement>>('messageList');
   private maxVisualViewportHeight = 0;
 
   constructor() {
+    effect(() => {
+      if (!this.app().selectedConversation()?.group && untracked(this.chatView) === 'album') {
+        this.chatView.set(null);
+      }
+    });
+
     afterRenderEffect((onCleanup) => {
       const messageList = this.messageList()?.nativeElement;
       const ResizeObserverConstructor = this.document.defaultView?.ResizeObserver;

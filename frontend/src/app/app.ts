@@ -35,12 +35,14 @@ import { SettingsScreenComponent } from './screens/settings-screen.component';
 import { AdminScreenComponent } from './screens/admin-screen.component';
 import { ProfileScreenComponent } from './screens/profile-screen.component';
 import { ChatScreenComponent } from './screens/chat-screen.component';
+import { EventsScreenComponent } from './screens/events-screen.component';
 import { AppUpdateService } from './app-update.service';
 import {
   AdminUser,
   AccountSettings,
   AppNotification,
   ChatMessage,
+  ChatReply,
   Conversation,
   FriendRequest,
   PostFeedPage,
@@ -55,7 +57,7 @@ import {
   GroupCardStatus,
 } from './social.models';
 
-type Panel = 'home' | 'chat' | 'people' | 'profile' | 'settings' | 'admin';
+type Panel = 'home' | 'chat' | 'people' | 'events' | 'profile' | 'settings' | 'admin';
 type AdminTab = 'users' | 'posts';
 type ThemePreference = 'light' | 'dark';
 const LAST_THEME_STORAGE_KEY = 'bebok.theme.last';
@@ -84,11 +86,12 @@ const MAX_VOICE_MESSAGE_BYTES = 5 * 1024 * 1024;
     AdminScreenComponent,
     ProfileScreenComponent,
     ChatScreenComponent,
+    EventsScreenComponent,
   ],
   host: {
     '[class.chat-active]': "activePanel() === 'chat' && !!auth.currentUser()",
     '[class.chat-list-active]':
-      "activePanel() === 'chat' && !!auth.currentUser() && mobileConversationListOpen()",
+      "activePanel() === 'chat' && !!auth.currentUser() && (mobileConversationListOpen() || !selectedConversation())",
     '[class.group-settings-active]':
       "activePanel() === 'chat' && !!auth.currentUser() && !!selectedConversation()?.group && groupSettingsOpen()",
   },
@@ -109,6 +112,7 @@ export class App {
   private readonly formBuilder = inject(FormBuilder);
 
   readonly activePanel = signal<Panel>('home');
+  readonly initialEventId = signal<number | null>(null);
   private readonly documentVisible = signal(false);
   readonly theme = signal<ThemePreference>('dark');
   readonly authReady = signal(false);
@@ -127,7 +131,9 @@ export class App {
   readonly groupCardsLoaded = signal(false);
   readonly groupCardsError = signal(false);
   private groupCardsRevision = 0;
-  private readonly blockedDrafts = new Map<number, string>();
+  private readonly blockedDrafts = new Map<number, { content: string; replyToId?: number }>();
+  private readonly replySnapshots = new Map<string, ChatReply>();
+  readonly replyTarget = signal<ChatReply | null>(null);
   readonly cardClock = signal(Date.now());
   readonly ownCardStatus = computed(() =>
     this.groupCards().find((card) => card.userId === this.auth.currentUser()?.id),
@@ -463,11 +469,14 @@ export class App {
       for (const message of [...messages].reverse()) {
         if (this.selectedConversation()?.id === message.conversationId) {
           this.restoreBlockedDraft(message.content);
-          this.loadGroupCards(message.conversationId);
+          this.restoreBlockedReply(message.conversationId, message.replyToId);
+          if (this.selectedConversation()?.group) this.loadGroupCards(message.conversationId);
         } else {
           const previous = this.blockedDrafts.get(message.conversationId);
-          this.blockedDrafts.set(message.conversationId,
-            previous ? `${message.content}\n${previous}` : message.content);
+          this.blockedDrafts.set(message.conversationId, {
+            content: previous ? `${message.content}\n${previous.content}` : message.content,
+            replyToId: message.replyToId ?? previous?.replyToId,
+          });
         }
       }
       this.realtime.blockedMessages.set([]);
@@ -1806,6 +1815,51 @@ export class App {
     );
   }
 
+  replyAuthor(reply: Pick<ChatReply, 'senderUsername'>): string {
+    if (!reply.senderUsername) return 'Anonim';
+    const user = this.auth.currentUser();
+    if (user?.username.toLowerCase() === reply.senderUsername.toLowerCase()) return user.displayName;
+    const conversation = this.selectedConversation();
+    const people = conversation?.participants ?? (conversation?.friend ? [conversation.friend] : []);
+    return people.find((person) => person.username.toLowerCase() === reply.senderUsername?.toLowerCase())
+      ?.displayName ?? reply.senderUsername;
+  }
+
+  selectReply(message: ChatMessage): void {
+    if (message.conversationId !== this.selectedConversation()?.id || this.chatBlocked()
+        || this.recordingVoice() || this.sendingVoice() || this.sendingImage()) return;
+    const preview = message.scratchCovered ? 'Zdrapka'
+      : message.content ? Array.from(message.content).slice(0, 120).join('')
+      : message.imageUrl ? 'Zdjęcie' : 'Głosówka';
+    this.replyTarget.set({ id: message.id, senderUsername: message.senderUsername, preview });
+    this.reactionPickerMessageId.set(null);
+  }
+
+  private rememberReply(conversationId: number, reply: ChatReply | null): void {
+    if (!reply) return;
+    const key = `${conversationId}:${reply.id}`;
+    this.replySnapshots.delete(key);
+    this.replySnapshots.set(key, reply);
+    if (this.replySnapshots.size > 100) {
+      const oldest = this.replySnapshots.keys().next().value;
+      if (oldest !== undefined) this.replySnapshots.delete(oldest);
+    }
+  }
+
+  private restoreBlockedReply(conversationId: number, replyToId?: number): void {
+    if (replyToId === undefined) return;
+    if (this.replyTarget() && this.replyTarget()?.id !== replyToId) {
+      this.errorMessage.set('Nie udało się przywrócić cytatu: wybrano już inną wiadomość do odpowiedzi.');
+      return;
+    }
+    const reply = this.replySnapshots.get(`${conversationId}:${replyToId}`);
+    if (reply) {
+      this.replyTarget.set(reply);
+    } else {
+      this.errorMessage.set('Nie udało się przywrócić cytowanej wiadomości. Wybierz ją ponownie.');
+    }
+  }
+
   isFirstMessageInSenderRun(message: ChatMessage): boolean {
     const messages = this.visibleMessages();
     const index = messages.findIndex((candidate) => candidate.id === message.id);
@@ -1875,9 +1929,11 @@ export class App {
     this.mobileConversationListOpen.set(false);
     this.conversationSelectionVersion.update((version) => version + 1);
     this.selectedConversation.set(conversation);
+    this.replyTarget.set(null);
     const blockedDraft = this.blockedDrafts.get(conversation.id);
     if (blockedDraft) {
-      this.restoreBlockedDraft(blockedDraft);
+      this.restoreBlockedDraft(blockedDraft.content);
+      this.restoreBlockedReply(conversation.id, blockedDraft.replyToId);
       this.blockedDrafts.delete(conversation.id);
     }
     this.groupCards.set([]);
@@ -2136,10 +2192,14 @@ export class App {
       return;
     }
     try {
+      const reply = this.replyTarget();
       this.realtime.send(conversation.id, content, {
         scratchCovered: this.scratchMessageMode(),
         anonymous: this.anonymousMessageMode(),
+        ...(reply ? { replyToId: reply.id } : {}),
       });
+      this.rememberReply(conversation.id, reply);
+      this.replyTarget.set(null);
       this.playSentMessageSound();
       this.stopTyping();
       this.messageForm.reset();
@@ -2166,6 +2226,7 @@ export class App {
     }
 
     const content = this.messageForm.controls.content.value.trim();
+    const reply = this.replyTarget();
     this.sendingImage.set(true);
     from(this.imageCompression.compress(image))
       .pipe(
@@ -2173,11 +2234,15 @@ export class App {
           this.api.sendChatImage(conversation.id, compressed, content, {
             scratchCovered: this.scratchMessageMode(),
             anonymous: this.anonymousMessageMode(),
+            ...(reply ? { replyToId: reply.id } : {}),
           }),
         ),
       )
       .subscribe({
         next: (message) => {
+          if (this.selectedConversation()?.id === conversation.id && this.replyTarget()?.id === reply?.id) {
+            this.replyTarget.set(null);
+          }
           this.updateConversationPreview(message);
           this.realtime.messages.update((messages) =>
             messages.some((item) => item.id === message.id) ? messages : [...messages, message],
@@ -2342,10 +2407,14 @@ export class App {
       return;
     }
 
+    const reply = this.selectedConversation()?.id === conversationId ? this.replyTarget() : null;
     const file = new File([blob], `glosowka${extension}`, { type: mimeType });
     this.sendingVoice.set(true);
-    this.api.sendChatAudio(conversationId, file).subscribe({
+    this.api.sendChatAudio(conversationId, file, reply?.id).subscribe({
       next: (message) => {
+        if (this.selectedConversation()?.id === conversationId && this.replyTarget()?.id === reply?.id) {
+          this.replyTarget.set(null);
+        }
         this.updateConversationPreview(message);
         this.realtime.messages.update((messages) =>
           messages.some((item) => item.id === message.id) ? messages : [...messages, message],
@@ -2419,6 +2488,10 @@ export class App {
   }
 
   setActivePanel(panel: Panel): void {
+    if (panel === 'events') {
+      this.initialEventId.set(null);
+      this.refreshSocialLists();
+    }
     this.focusedPostRequestId++;
     this.focusedPost.set(null);
     if (panel !== 'admin') {
@@ -2578,7 +2651,13 @@ export class App {
       this.markNotificationRead(notification);
     }
     this.notificationsOpen.set(false);
-    if (notification.type === 'FRIEND_REQUEST') {
+    if (notification.type === 'EVENT_INVITATION' && notification.eventId != null) {
+      this.stopTyping();
+      this.initialEventId.set(notification.eventId);
+      this.activePanel.set('events');
+      this.refreshSocialLists();
+      this.mobileMenuOpen.set(false);
+    } else if (notification.type === 'FRIEND_REQUEST') {
       this.activePanel.set('people');
       this.refreshSocialLists();
     } else if (
@@ -3016,6 +3095,8 @@ export class App {
     this.cancelPostEdit();
     this.selectedConversation.set(null);
     this.blockedDrafts.clear();
+    this.replySnapshots.clear();
+    this.replyTarget.set(null);
     this.notifications.set([]);
     this.removedNotificationIds.clear();
     this.notificationsOpen.set(false);
@@ -3098,6 +3179,7 @@ export class App {
         notification.type === 'NEW_COMMENT' ||
         notification.type === 'POST_LIKED' ||
         notification.type === 'COMMENT_LIKED' ||
+        notification.type === 'EVENT_INVITATION' ||
         notification.type === 'CROWN_TRANSFERRED')
     ) {
       this.playNotificationSound();

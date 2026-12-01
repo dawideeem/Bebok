@@ -59,6 +59,7 @@ function isChatMessage(value: unknown): value is ChatMessage {
     return false;
   }
   const message = value as Record<string, unknown>;
+  const reply = message['replyTo'];
   return (
     typeof message['id'] === 'number' &&
     typeof message['conversationId'] === 'number' &&
@@ -72,6 +73,12 @@ function isChatMessage(value: unknown): value is ChatMessage {
     (message['audioUrl'] === undefined ||
       message['audioUrl'] === null ||
       typeof message['audioUrl'] === 'string') &&
+    (reply === undefined || reply === null ||
+      (typeof reply === 'object' &&
+        typeof (reply as Record<string, unknown>)['id'] === 'number' &&
+        (typeof (reply as Record<string, unknown>)['senderUsername'] === 'string' ||
+          (reply as Record<string, unknown>)['senderUsername'] === null) &&
+        typeof (reply as Record<string, unknown>)['preview'] === 'string')) &&
     Array.isArray(message['reactions']) &&
     message['reactions'].every(isMessageReaction) &&
     Array.isArray(message['readBy']) &&
@@ -139,7 +146,8 @@ function isAppNotification(value: unknown): value is AppNotification {
       notification['type'] === 'NEW_COMMENT' ||
       notification['type'] === 'POST_LIKED' ||
       notification['type'] === 'COMMENT_LIKED' ||
-      notification['type'] === 'CROWN_TRANSFERRED') &&
+      notification['type'] === 'CROWN_TRANSFERRED' ||
+      notification['type'] === 'EVENT_INVITATION') &&
     typeof notification['createdAt'] === 'string' &&
     typeof notification['read'] === 'boolean' &&
     !!user &&
@@ -155,7 +163,10 @@ function isAppNotification(value: unknown): value is AppNotification {
       typeof notification['messageId'] === 'number') &&
     (notification['postId'] === undefined ||
       notification['postId'] === null ||
-      typeof notification['postId'] === 'number')
+      typeof notification['postId'] === 'number') &&
+    (notification['eventId'] === undefined ||
+      notification['eventId'] === null ||
+      typeof notification['eventId'] === 'number')
   );
 }
 
@@ -166,7 +177,7 @@ export class ChatRealtimeService {
   readonly connectionState = signal<'disconnected' | 'connecting' | 'connected'>('disconnected');
   readonly groupSettingsEvent = signal<GroupChangeEvent | null>(null);
   readonly groupCardEvents = signal<GroupCardEvent[]>([]);
-  readonly blockedMessages = signal<{ conversationId: number; content: string }[]>([]);
+  readonly blockedMessages = signal<{ conversationId: number; content: string; replyToId?: number }[]>([]);
   private client?: Client;
   private connectionPromise?: Promise<void>;
   private activeConversationId: number | null = null;
@@ -246,6 +257,8 @@ export class ChatRealtimeService {
                   const blockedMessage = {
                     conversationId: body.conversationId,
                     content: body.unsentContent,
+                    replyToId: 'replyToId' in body && typeof body.replyToId === 'number'
+                      ? body.replyToId : undefined,
                   };
                   this.blockedMessages.update((messages) => [...messages, blockedMessage]);
                 }
@@ -350,7 +363,7 @@ export class ChatRealtimeService {
   send(
     conversationId: number,
     content: string,
-    options: { scratchCovered?: boolean; anonymous?: boolean } = {},
+    options: { scratchCovered?: boolean; anonymous?: boolean; replyToId?: number } = {},
   ): void {
     if (!this.client?.connected) {
       throw new Error('Połączenie z czatem nie jest gotowe');

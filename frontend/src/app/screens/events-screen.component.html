@@ -1,0 +1,153 @@
+<section class="events-page">
+  <header class="heading">
+    <div><p class="eyebrow">Bebook</p><h1>Wydarzenia</h1></div>
+    @if (selected() || creating()) {
+      <button mat-button type="button" [disabled]="busy()" (click)="back()">Wróć do wydarzeń</button>
+    } @else {
+      <button mat-flat-button type="button" (click)="startCreating()">Utwórz wydarzenie</button>
+    }
+  </header>
+  @if (error()) { <p class="notice error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p class="notice success" role="status">{{ message() }}</p> }
+
+  <ng-template #friendPicker>
+    <div class="friend-picker">
+      <mat-form-field appearance="outline">
+        <mat-label>Znajdź znajomych</mat-label>
+        <input matInput type="text" autocomplete="off" [value]="friendQuery()"
+          (input)="updateFriendQuery($event)" [matAutocomplete]="friendOptions" />
+        <mat-hint>Wpisz nazwę lub login, aby zawęzić listę.</mat-hint>
+        <mat-autocomplete #friendOptions="matAutocomplete" [displayWith]="friendOptionLabel" (optionSelected)="selectFriend($event.option.value)">
+          @for (friend of filteredFriends(); track friend.id) {
+            <mat-option [value]="friend.id">{{ friend.displayName }} (@{{ friend.username }})</mat-option>
+          } @empty {
+            <mat-option disabled>Brak pasujących znajomych</mat-option>
+          }
+        </mat-autocomplete>
+      </mat-form-field>
+      <div class="friend-picker-actions">
+        <button mat-button type="button" [disabled]="!availableFriends().length || busy()" (click)="selectAllFriends()">Wybierz wszystkich znajomych</button>
+        @if (selectedFriends().size) {
+          <button mat-button type="button" (click)="clearFriends()">Wyczyść wybór</button>
+          <span>Wybrano: {{ selectedFriends().size }}</span>
+        }
+      </div>
+      @if (selectedProfiles().length) {
+        <div class="selected-friends" aria-label="Wybrani znajomi">
+          @for (friend of selectedProfiles(); track friend.id) {
+            <span class="selected-friend">{{ friend.displayName }}
+              <button type="button" [attr.aria-label]="'Usuń ' + friend.displayName + ' z zaproszeń'" (click)="removeFriend(friend.id)">×</button>
+            </span>
+          }
+        </div>
+      }
+    </div>
+  </ng-template>
+
+  @if (creating()) {
+    <mat-card class="card">
+      <h2>Nowe wydarzenie</h2>
+      <form class="stack" (ngSubmit)="create()">
+        <mat-form-field appearance="outline"><mat-label>Nazwa</mat-label>
+          <input matInput name="title" [(ngModel)]="title" maxlength="120" required />
+        </mat-form-field>
+        <mat-form-field appearance="outline"><mat-label>Opis</mat-label>
+          <textarea matInput name="description" [(ngModel)]="description" maxlength="2000" rows="3"></textarea>
+        </mat-form-field>
+        <mat-form-field appearance="outline"><mat-label>Miejsce</mat-label>
+          <input matInput name="location" [(ngModel)]="location" maxlength="255" required />
+        </mat-form-field>
+        <mat-form-field appearance="outline"><mat-label>Data</mat-label>
+          <input matInput name="eventDate" [matDatepicker]="eventDatepicker" [(ngModel)]="eventDate"
+            (click)="eventDatepicker.open()" readonly required />
+          <mat-datepicker-toggle matIconSuffix [for]="eventDatepicker" />
+          <mat-datepicker #eventDatepicker />
+        </mat-form-field>
+        <mat-form-field appearance="outline"><mat-label>Godzina</mat-label>
+          <input matInput name="eventTime" [matTimepicker]="eventTimepicker" [(ngModel)]="eventTime"
+            placeholder="np. 15:30" required />
+          <mat-timepicker-toggle matIconSuffix [for]="eventTimepicker" aria-label="Otwórz wybór godziny" />
+          <mat-timepicker #eventTimepicker interval="30m" />
+        </mat-form-field>
+        <label class="file-label">Zdjęcie wydarzenia (JPG/PNG)
+          <input type="file" accept="image/png,image/jpeg" (change)="selectFile($event, 'cover')" />
+        </label>
+        @if (coverFile(); as file) { <p>{{ file.name }} <button mat-button type="button" (click)="coverFile.set(null)">Usuń</button></p> }
+        <h3>Zaproś znajomych</h3>
+        <ng-container [ngTemplateOutlet]="friendPicker" />
+        <button mat-flat-button type="submit" [disabled]="busy()">{{ busy() ? 'Zapisywanie…' : 'Utwórz wydarzenie' }}</button>
+      </form>
+    </mat-card>
+  } @else if (selected(); as event) {
+    <mat-card class="card event-detail">
+      @if (event.coverUrl) { <img class="cover" [src]="event.coverUrl + '?v=' + coverVersion()" alt="Zdjęcie wydarzenia" /> }
+      <h2>{{ event.title }}</h2>
+      <p>{{ event.startsAt | date: 'medium' }} · {{ event.location }}</p>
+      <p>Organizator: {{ event.organizer.displayName }}</p>
+      @if (event.description) { <p class="content">{{ event.description }}</p> }
+      <p>Twój status: <strong>{{ statusLabel(event.ownStatus) }}</strong></p>
+      @if (event.ownStatus !== 'ORGANIZER') {
+        <div class="actions">
+          <button mat-flat-button type="button" [disabled]="busy() || event.ownStatus === 'ACCEPTED'" (click)="respond('ACCEPTED')">Będę</button>
+          <button mat-button type="button" [disabled]="busy() || event.ownStatus === 'DECLINED'" (click)="respond('DECLINED')">Nie mogę</button>
+        </div>
+      }
+      <h3>Zaproszeni</h3>
+      @for (participant of event.participants; track participant.user.id) {
+        <p>{{ participant.user.displayName }} · {{ statusLabel(participant.status) }}</p>
+      } @empty { <p>Nie zaproszono jeszcze znajomych.</p> }
+      @if (event.ownStatus === 'ORGANIZER') {
+        <div class="organizer-tools">
+          <h3>Zdjęcie wydarzenia</h3>
+          <label class="file-label">Wybierz JPG/PNG <input type="file" accept="image/png,image/jpeg" (change)="selectFile($event, 'cover')" /></label>
+          @if (coverFile(); as file) { <span>{{ file.name }}</span><button mat-button type="button" [disabled]="busy()" (click)="uploadCover()">Zapisz zdjęcie</button> }
+          <h3>Zaproś kolejnych znajomych</h3>
+          <ng-container [ngTemplateOutlet]="friendPicker" />
+          <button mat-button type="button" [disabled]="busy() || !selectedFriends().size" (click)="invite()">Wyślij zaproszenia</button>
+          <button mat-button type="button" [disabled]="busy()" (click)="deleteEvent()">Usuń wydarzenie</button>
+        </div>
+      }
+    </mat-card>
+    @if (canPost(event)) {
+      <mat-card class="card">
+        <h2>Wpisy w wydarzeniu</h2>
+        <form class="stack" (ngSubmit)="publish()">
+          <mat-form-field appearance="outline"><mat-label>Dodaj wpis</mat-label>
+            <textarea matInput name="postContent" [(ngModel)]="postContent" maxlength="2000" rows="3"></textarea>
+          </mat-form-field>
+          <label class="file-label">Dodaj zdjęcie (JPG/PNG)
+            <input type="file" accept="image/png,image/jpeg" (change)="selectFile($event, 'post')" />
+          </label>
+          @if (postFile(); as file) { <p>{{ file.name }} <button mat-button type="button" (click)="postFile.set(null)">Usuń</button></p> }
+          <button mat-flat-button type="submit" [disabled]="busy() || (!postContent.trim() && !postFile())">Opublikuj</button>
+        </form>
+      </mat-card>
+      @for (post of posts(); track post.id) {
+        <mat-card class="card post">
+          <strong>{{ post.author.displayName }}</strong>
+          <time [attr.datetime]="post.createdAt">{{ post.createdAt | date: 'medium' }}</time>
+          @if (post.content) { <p class="content">{{ post.content }}</p> }
+          @if (post.imageUrl) { <img class="post-image" [src]="post.imageUrl" alt="Zdjęcie we wpisie" /> }
+          @if (post.author.id === currentUserId() || event.ownStatus === 'ORGANIZER') {
+            <button mat-button type="button" [disabled]="busy()" (click)="deletePost(post)">Usuń wpis</button>
+          }
+        </mat-card>
+      } @empty { <p>Nie ma jeszcze wpisów.</p> }
+      @if (hasMore()) { <button mat-button type="button" [disabled]="postsLoading()" (click)="loadPosts(true)">Wczytaj starsze wpisy</button> }
+    } @else {
+      <p>Potwierdź udział, aby zobaczyć i dodawać wpisy.</p>
+    }
+  } @else {
+    <p>Twoje wydarzenia i zaproszenia od znajomych.</p>
+    @if (loading()) { <p role="status">Wczytuję wydarzenia…</p> }
+    @for (event of events(); track event.id) {
+      <button type="button" class="event-item" (click)="openEvent(event.id)">
+        @if (event.coverUrl) { <img [src]="event.coverUrl" alt="" /> }
+        <span><strong>{{ event.title }}</strong><span>{{ event.startsAt | date: 'medium' }} · {{ event.location }}</span>
+          <span>{{ statusLabel(event.ownStatus) }} · {{ event.organizer.displayName }}</span></span>
+      </button>
+    } @empty {
+      @if (!loading()) { <p>Nie masz jeszcze wydarzeń ani zaproszeń.</p> }
+    }
+  }
+</section>

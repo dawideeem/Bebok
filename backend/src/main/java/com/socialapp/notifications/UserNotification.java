@@ -20,7 +20,7 @@ import java.time.Instant;
 public class UserNotification {
     public enum Type {
         NEW_USER_JOINED, FRIEND_REQUEST, NEW_MESSAGE, NEW_POST, NEW_COMMENT, CROWN_TRANSFERRED,
-        POST_LIKED, COMMENT_LIKED
+        POST_LIKED, COMMENT_LIKED, EVENT_INVITATION
     }
 
     @Id
@@ -51,6 +51,8 @@ public class UserNotification {
     private Long messageId;
 
     private Long postId;
+
+    private Long eventId;
 
     @Column(length = 2000)
     private String messagePreview;
@@ -84,6 +86,8 @@ public class UserNotification {
     public void setMessageId(Long messageId) { this.messageId = messageId; }
     public Long getPostId() { return postId; }
     public void setPostId(Long postId) { this.postId = postId; }
+    public Long getEventId() { return eventId; }
+    public void setEventId(Long eventId) { this.eventId = eventId; }
     public String getMessagePreview() { return messagePreview; }
     public void markRead(Instant readAt) { this.readAt = readAt; }
 }
