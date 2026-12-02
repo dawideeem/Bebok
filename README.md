@@ -4,7 +4,7 @@ Bebook is an early social app MVP built with Angular 22, Angular Material, Java 
 
 ## MVP features
 
-- Account registration, login, and logout using a secure, HttpOnly JWT cookie.
+- Account registration, login, and logout using HttpOnly authentication cookies.
 - Editable profile with a JPG/PNG avatar.
 - Up to 20 recent-account friend suggestions, user search, and friend invitations (accept/decline).
 - New friends automatically follow each other; either can independently stop or resume following from the profile. Following also works independently of friendship and does not grant access to friends-only posts.
@@ -39,7 +39,8 @@ Bebook is an early social app MVP built with Angular 22, Angular Material, Java 
 - Optional, browser-generated notification sounds (off by default); notification chimes need no separate sound files or system notification permission.
 - Role-protected administrator panel for browsing users and posts, removing accounts, and moderating posts.
 - Manually selected availability (available, AFK, busy, invisible) and a 30-character status message.
-- Session restoration on refresh without flashing the login screen.
+- Session restoration without flashing the login screen. After login, a 30-day refresh session
+  automatically renews the shorter-lived access cookie; logout revokes the refresh session.
 - Friend-visible posts with image uploads, likes, and paginated comments that can also be liked.
 - Persistent one-to-one and group chats with live WebSocket delivery between accepted friends; group messages show which participants have read them.
 
@@ -99,17 +100,22 @@ from `frontend` to advance the patch version in both `package.json` and the lock
 
 ## Administration
 
-When the backend starts, it promotes the existing `munio` account to administrator if no administrator has been assigned yet. If that account has not been created, register `munio` first and restart the backend; then sign in again to load the administrator role. Admin-only API endpoints enforce the role on the server. Account removal also removes that user's posts, profile photo, friendships, notifications, and chat data; an administrator cannot delete their own account or another administrator. Administrators can reset non-admin users' passwords after confirming their own password; existing user sessions remain valid until they expire. Existing passwords cannot be viewed.
+When the backend starts, it promotes the existing `munio` account to administrator if no administrator has been assigned yet. If that account has not been created, register `munio` first and restart the backend; then sign in again to load the administrator role. Admin-only API endpoints enforce the role on the server. Account removal also removes that user's posts, profile photo, friendships, notifications, and chat data; an administrator cannot delete their own account or another administrator. Administrators can reset non-admin users' passwords after confirming their own password; this revokes their refresh sessions, while previously issued access cookies remain valid until they expire. Existing passwords cannot be viewed.
 
 ## Configuration
 
 The backend reads `DATABASE_URL`, `DATABASE_USERNAME`, `DATABASE_PASSWORD`, `JWT_SECRET`, `JWT_EXPIRATION_MS`, `COOKIE_SECURE`, `FRONTEND_ORIGINS`, and `UPLOAD_DIR` from the environment. `FRONTEND_ORIGINS` is a comma-separated list of exact browser origins; the legacy `FRONTEND_ORIGIN` remains supported for a single origin. The frontend production SSR server optionally reads `BACKEND_ORIGIN` to proxy API and WebSocket traffic. The configured JWT secret is a development-only fallback; set a unique, long secret and `COOKIE_SECURE=true` when deploying over HTTPS. Do not expose the development database credentials or JWT key in a public deployment.
 
+Refresh sessions expire 30 days after login, are stored as hashes in the database, and are
+revoked on logout or password changes. Their HttpOnly, SameSite=Strict cookie uses `COOKIE_SECURE`
+like the access cookie. Existing sessions receive a refresh cookie on their next login.
+Already-issued access cookies remain valid until their configured expiry (24 hours by default).
+
 ### Testing through a VS Code Dev Tunnel
 
 For phone and local testing, include both `http://localhost:4200` and the current public HTTPS frontend tunnel in `FRONTEND_ORIGINS`. The current temporary tunnel is `https://06n6l3tj-4200.eun1.devtunnels.ms`; when its hostname changes, update that list, `PUSH_VAPID_SUBJECT`, and `security.allowedHosts` in `frontend/angular.json` (or the runtime `NG_ALLOWED_HOSTS` override), then rebuild and restart both servers. The frontend SSR server should continue proxying to the local backend with `BACKEND_ORIGIN=http://localhost:8080`. `NG_TRUST_PROXY_HEADERS` allows only the headers supplied by the Dev Tunnel proxy; keep this list explicit rather than trusting every forwarded header.
 
-The frontend retries transient failures once for safe API reads and the CSRF/session checks. Writes are not retried automatically, to avoid duplicate posts, messages, or other actions.
+The frontend retries transient failures once for safe API reads and the CSRF/session checks. A request rejected with HTTP 401 is retried once after refreshing the session; other write failures are not retried automatically.
 
 ```powershell
 # Backend process

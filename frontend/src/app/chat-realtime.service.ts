@@ -1,4 +1,6 @@
-import { Injectable, signal } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { AuthService } from './auth.service';
 import type { Client, IMessage } from '@stomp/stompjs';
 import {
   AppNotification,
@@ -172,6 +174,7 @@ function isAppNotification(value: unknown): value is AppNotification {
 
 @Injectable({ providedIn: 'root' })
 export class ChatRealtimeService {
+  private readonly auth = inject(AuthService);
   readonly messages = signal<ChatMessage[]>([]);
   readonly typingStatuses = signal<ChatTypingStatus[]>([]);
   readonly connectionState = signal<'disconnected' | 'connecting' | 'connected'>('disconnected');
@@ -226,6 +229,13 @@ export class ChatRealtimeService {
         reconnectDelay: 3000,
         heartbeatIncoming: 10000,
         heartbeatOutgoing: 10000,
+        beforeConnect: async () => {
+          try {
+            await firstValueFrom(this.auth.initialize());
+          } catch {
+            onError('Nie udało się sprawdzić sesji przed połączeniem z czatem.');
+          }
+        },
         onConnect: () => {
           this.connectionState.set('connected');
           this.activeConversationPublished = false;

@@ -22,7 +22,8 @@ class AuthServiceTest {
     private final PasswordEncoder passwordEncoder = mock(PasswordEncoder.class);
     private final AuthenticationManager authenticationManager = mock(AuthenticationManager.class);
     private final UserNotificationService notifications = mock(UserNotificationService.class);
-    private final AuthService service = new AuthService(users, passwordEncoder, authenticationManager, notifications);
+    private final RefreshSessionService refreshSessions = mock(RefreshSessionService.class);
+    private final AuthService service = new AuthService(users, passwordEncoder, authenticationManager, notifications, refreshSessions);
 
     @Test
     void normalizesAccountIdentifiersWhenRegistering() {
@@ -53,5 +54,19 @@ class AuthServiceTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> service.register(new RegisterRequest("ada_user", "ada@example.com", password, "Ada")));
+    }
+
+    @Test
+    void administratorPasswordResetRevokesRefreshSessions() {
+        var administrator = mock(UserAccount.class);
+        var target = mock(UserAccount.class);
+        when(administrator.isAdmin()).thenReturn(true);
+        when(administrator.getPassword()).thenReturn("old-hash");
+        when(passwordEncoder.matches("adminpass", "old-hash")).thenReturn(true);
+        when(users.findById(7L)).thenReturn(Optional.of(target));
+
+        service.resetPasswordByAdmin(administrator, 7L, "adminpass", "newpassword");
+
+        verify(refreshSessions).revokeAll(target);
     }
 }

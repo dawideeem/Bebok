@@ -21,13 +21,16 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final UserNotificationService notifications;
+    private final RefreshSessionService refreshSessions;
 
     public AuthService(UserRepository users, PasswordEncoder passwordEncoder,
-                       AuthenticationManager authenticationManager, UserNotificationService notifications) {
+                       AuthenticationManager authenticationManager, UserNotificationService notifications,
+                       RefreshSessionService refreshSessions) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.notifications = notifications;
+        this.refreshSessions = refreshSessions;
     }
 
     @Transactional
@@ -101,6 +104,7 @@ public class AuthService {
         validateBcryptPasswordLength(newPassword);
         target.setPasswordHash(passwordEncoder.encode(newPassword));
         users.save(target);
+        refreshSessions.revokeAll(target);
         logger.info("Administrator {} reset password for user {}", administrator.getId(), target.getId());
     }
 
